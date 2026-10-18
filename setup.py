@@ -20,6 +20,9 @@ setup(
     tests_require=['pytest'],
     entry_points={
         'console_scripts': [
+            'parking = autorace.missions.parking:main',
+            'line_tracing = autorace.missions.line_tracing:main',
+            'test_cam_cali = autorace.test_cam_cali:main',
         ],
     },
 )
