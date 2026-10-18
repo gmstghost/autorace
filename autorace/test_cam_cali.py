@@ -16,7 +16,6 @@ class ImageSizeChecker(Node):
         src = self.cv_bridge.compressed_imgmsg_to_cv2(msg, "bgr8")
         h, w, ch = src.shape
         self.get_logger().info(f'Width: {w}, Height: {h}, Channel: {ch}')
-        rclpy.shutdown()
 
 def main(args=None):
     rclpy.init(args=args)
