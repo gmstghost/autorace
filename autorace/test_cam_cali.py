@@ -8,7 +8,7 @@ class ImageSizeChecker(Node):
         super().__init__('image_size_checker')
         
         # 카메라 토픽 구독
-        self.subscription = self.create_subscription(CompressedImage,'/csi_camera1/compressed',self.image_callback,10)
+        self.subscription = self.create_subscription(CompressedImage,'/csi_camera_1/compressed',self.image_callback,10)
         self.cv_bridge = CvBridge()
         self.get_logger().info('카메라 해상도 확인 노드를 시작합니다. 영상 수신 대기 중...')
 
