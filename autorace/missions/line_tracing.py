@@ -14,6 +14,9 @@ import numpy as np
 import cv2
 import math
 
+from autorace import detector as dr
+from autorace import tracker as tr
+
 # 클래스 정의
 class Parking(LifecycleNode):
     def __init__(self):
@@ -42,6 +45,10 @@ class Parking(LifecycleNode):
         self.left_parking = True
         
         self.cv_bridge = CvBridge()
+
+        # 라인트레이싱 제어 변수
+        self.kp = 0.012         # 각도 오차에 대한 P 게인
+        self.base_speed = 0.1   # 전진 기본 속도 (m/s)
         
         self.get_logger().info('Configuring Complete')
         return TransitionCallbackReturn.SUCCESS
@@ -99,134 +106,134 @@ class Parking(LifecycleNode):
 
     # 이미지 토픽 콜백
     def img_callback(self, img):
-        if self.activate == True:
-            src = self.cv_bridge.compressed_imgmsg_to_cv2(img, "bgr8")
-            self.cam_h, self.cam_w = dst.shape[:2]
-            dst = cv2.GaussianBlur(src, (0, 0), 2)
-            
-            gray = cv2.cvtColor(dst, cv2.COLOR_BGR2GRAY)
+        if not self.activate:
+            return
 
-            sobelx = cv2.Sobel(gray, cv2.CV_8U, 2, 0, 5)
-            sobely = cv2.Sobel(gray, cv2.CV_8U, 0, 2, 5)
-            sobelxy = cv2.bitwise_or(sobelx, sobely)
-            
-            kernel = cv2.getStructuringElement(cv2.MORPH_CROSS, (3, 3))
-            dilate = cv2.dilate(sobelxy, kernel, anchor=(-1, -1), iterations=4)
-            erode = cv2.erode(dilate, kernel, anchor=(-1, -1), iterations=2)
-            _, thresh = cv2.threshold(erode, 20, 255, cv2.THRESH_BINARY)
+        src = self.cv_bridge.compressed_imgmsg_to_cv2(img, "bgr8")
+        h, w = src.shape[:2]
 
-            cv2.imshow('parking_cam', src)
-            cv2.imshow('thresh', thresh)
+        # 카메라 하단 영역 ROI 추출
+        roi_h_start, roi_h_end = int(h * 0.5), h
+        roi = src[roi_h_start:roi_h_end, 0:w]
 
-            if cv2.waitKey(1) & 0xFF == ord('q'):
-                twistStamped = TwistStamped()
-                self.cmd_vel_publisher.publish(twistStamped)
-                cv2.destroyAllWindows()
-                self.destroy_node()
-                rclpy.shutdown()
-    
+        # 이미지 필터링 및 이진화
+        dst = cv2.GaussianBlur(roi, (5, 5), 0)
+        gray = cv2.cvtColor(dst, cv2.COLOR_BGR2GRAY)
+        _, thresh = cv2.threshold(gray, 180, 255, cv2.THRESH_BINARY)
+        lane_info = dr.lane_detect(thresh, cam_w=w, cam_h=roi.shape[0], line_num=2, lane_width=300)
+
+        # Lane tracing
+        if self.checkpoint_num == 0:
+            if lane_info is not None and "theta" in lane_info:
+                theta = lane_info["theta"]
+                
+                # TwistStamped 구조에 맞춰 속도 및 각속도 계산
+                twist_msg = TwistStamped()
+                twist_msg.header.stamp = self.get_clock().now().to_msg()
+                twist_msg.twist.linear.x = self.base_speed
+                twist_msg.twist.angular.z = -self.kp*theta
+                
+                self.cmd_vel_publisher.publish(twist_msg)
+
+                # 목표점 시각화
+                if lane_info["target_point"] is not None:
+                    cv2.circle(roi, lane_info["target_point"], 5, (0, 0, 255), -1)
+            else:
+                self.stop()
+
+        cv2.imshow('cam', src)
+        cv2.imshow('thresh', thresh)
+
+        if cv2.waitKey(1) & 0xFF == ord('q'):
+            self.stop()
+            cv2.destroyAllWindows()
+            self.destroy_node()
+            rclpy.shutdown()
+
+    # Subscriber func for nav_msgs/Odometry
     def odom_callback(self, odom):
-        if self.activate == True:
-            if self.checkpoint == False:
-                self.s_x, self.s_y = odom.pose.pose.position.x, odom.pose.pose.position.y
-                orientation_q = odom.pose.pose.orientation
-                orientation_list = [orientation_q.x, orientation_q.y, orientation_q.z, orientation_q.w]
-                (self.s_roll, self.s_pitch, self.s_yaw) = euler_from_quaternion(orientation_list)
-                self.checkpoint = True
-            elif self.checkpoint == True:
-                orientation_q = odom.pose.pose.orientation
-                orientation_list = [orientation_q.x, orientation_q.y, orientation_q.z, orientation_q.w]
-                (c_roll, c_pitch, c_yaw) = euler_from_quaternion(orientation_list)
-                
-                c_x, c_y = odom.pose.pose.position.x, odom.pose.pose.position.y
-                distance = math.sqrt((c_x - self.s_x)**2 + (c_y - self.s_y)**2)
-                rotation = np.rad2deg(c_yaw - self.s_yaw)
-                self.get_logger().info(f'checkpoint : {self.checkpoint_num}')
-                self.get_logger().info(f'distance : {distance:.2f}m, rotation : {rotation:.2f}deg')
-                self.get_logger().info(f"\nstart_xy : ({self.s_x}, {self.s_y})\ncurrent_xy : ({c_x}, {c_y})\ndiff_xy : ({c_x - self.s_x}, {c_y - self.s_y})")
+        if not self.activate:
+            return
 
-                # parking_sign을 감지한 시점부터 parking 구역 앞까지 라인트레이싱으로 이동
-                if self.checkpoint_num == 0:
-                    if distance >= 0.9:
-                        self.checkpoint = False
-                        msg = String()
-                        msg.data = 'parking'
-                        self.checkpoint_num += 1
-                        self.line_motor_publisher.publish(msg)
-                        self.stop()
+        if not self.checkpoint:
+            self.s_x, self.s_y = odom.pose.pose.position.x, odom.pose.pose.position.y
+            orientation_q = odom.pose.pose.orientation
+            orientation_list = [orientation_q.x, orientation_q.y, orientation_q.z, orientation_q.w]
+            (self.s_roll, self.s_pitch, self.s_yaw) = euler_from_quaternion(orientation_list)
+            self.checkpoint = True
+        else:
+            orientation_q = odom.pose.pose.orientation
+            orientation_list = [orientation_q.x, orientation_q.y, orientation_q.z, orientation_q.w]
+            (c_roll, c_pitch, c_yaw) = euler_from_quaternion(orientation_list)
+            
+            c_x, c_y = odom.pose.pose.position.x, odom.pose.pose.position.y
+            distance = math.sqrt((c_x - self.s_x)**2 + (c_y - self.s_y)**2)
+            rotation = np.rad2deg(c_yaw - self.s_yaw)
 
-                # parking 구역 안으로 진입
-                elif self.checkpoint_num == 1:
-                    if distance >= 0.4:
-                        self.checkpoint = False
-                        self.checkpoint_num += 1
-                        self.stop()
-                    else:
-                        self.go_straight()
+            # 주차 구역 접근까지 라인트레이싱 실행
+            if self.checkpoint_num == 0:
+                if distance >= 0.9:
+                    self.checkpoint = False
+                    msg = String()
+                    msg.data = 'parking'
+                    self.checkpoint_num += 1
+                    self.line_motor_publisher.publish(msg)
+                    self.stop()
 
-                elif self.checkpoint_num == 2:
-                    if rotation <= -90:
-                        self.checkpoint = False
-                        self.checkpoint_num += 1
-                        self.stop()
-                    else:
-                        self.turn_right()
+            # 주차 구역 진입
+            elif self.checkpoint_num == 1:
+                if distance >= 0.4:
+                    self.checkpoint = False
+                    self.checkpoint_num += 1
+                    self.stop()
+                else:
+                    self.go_straight()
 
-                # 앞에 차량이 감지되면 뒤로 주차
-                # 차량이 없으면 앞으로 주차
-                elif self.checkpoint_num == 4:
-                    if self.left_parking:
-                        if distance >= 0.3:
-                            self.checkpoint = False
-                            self.checkpoint_num += 1
-                            self.stop()
-                        else:
-                            self.back_straight()
-                    else:
-                        if distance >= 0.3:
-                            self.checkpoint = False
-                            self.checkpoint_num += 1
-                            self.stop()
-                        else:
-                            self.go_straight()
-                
-                elif self.checkpoint_num == 5:
-                    if self.left_parking:
-                        if distance >= 0.3:
-                            self.checkpoint = False
-                            self.checkpoint_num += 1
-                            self.stop()
-                        else:
-                            self.go_straight()
-                    else:
-                        if distance >= 0.3:
-                            self.checkpoint = False
-                            self.checkpoint_num += 1
-                            self.stop()
-                        else:
-                            self.back_straight()
+            elif self.checkpoint_num == 2:
+                if rotation <= -90:
+                    self.checkpoint = False
+                    self.checkpoint_num += 1
+                    self.stop()
+                else:
+                    self.turn_right()
 
-                elif self.checkpoint_num == 6:
-                    if rotation <= -90:
-                        self.checkpoint = False
-                        self.checkpoint_num += 1
-                        self.stop()
-                    else:
-                        self.turn_right()
+            elif self.checkpoint_num == 4:
+                if distance >= 0.3:
+                    self.checkpoint = False
+                    self.checkpoint_num += 1
+                    self.stop()
+                else:
+                    self.back_straight() if self.left_parking else self.go_straight()
+            
+            elif self.checkpoint_num == 5:
+                if distance >= 0.3:
+                    self.checkpoint = False
+                    self.checkpoint_num += 1
+                    self.stop()
+                else:
+                    self.go_straight() if self.left_parking else self.back_straight()
 
-                elif self.checkpoint_num == 7:
-                    if distance >= 0.25:
-                        msg = String()
-                        msg.data = 'left'
-                        self.direction_publisher.publish(msg)
-                        msg.data = 'play'
-                        self.line_motor_publisher.publish(msg)
-                        msg.data = 'parking'
-                        self.activate = False
-                        cv2.destroyAllWindows()
-                        self.mission_state_publisher.publish(msg)
-                    else:
-                        self.go_straight()
+            elif self.checkpoint_num == 6:
+                if rotation <= -90:
+                    self.checkpoint = False
+                    self.checkpoint_num += 1
+                    self.stop()
+                else:
+                    self.turn_right()
+
+            elif self.checkpoint_num == 7:
+                if distance >= 0.25:
+                    msg = String()
+                    msg.data = 'left'
+                    self.direction_publisher.publish(msg)
+                    msg.data = 'play'
+                    self.line_motor_publisher.publish(msg)
+                    msg.data = 'parking'
+                    self.activate = False
+                    cv2.destroyAllWindows()
+                    self.mission_state_publisher.publish(msg)
+                else:
+                    self.go_straight()
                         
     def go_straight(self):
         msg = TwistStamped()
