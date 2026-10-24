@@ -1,12 +1,19 @@
-import rclpy
-from rclpy.node import Node
-from rclpy.qos import qos_profile_sensor_data
-from sensor_msgs.msg import CompressedImage
-from cv_bridge import CvBridge
+import rclpy                                    # type: ignore
+from rclpy.node import Node                     # type: ignore
+from rclpy.qos import qos_profile_sensor_data   # type: ignore
+from sensor_msgs.msg import CompressedImage     # type: ignore
+from cv_bridge import CvBridge                  # type: ignore
 
 import cv2
+import numpy as np
 
 from autorace import detector as dr
+
+MIN_WHI_LINE = np.array([25, 164, 166])
+MAX_WHI_LINE = np.array([33, 255, 249])
+
+MIN_YEL_LINE = np.array([26, 121, 159])
+MAX_YEL_LINE = np.array([35, 254, 255])
 
 
 class LaneTest(Node):
@@ -14,32 +21,13 @@ class LaneTest(Node):
         super().__init__('lane_test')
         self.cv_bridge = CvBridge()
         self.kp = 0.012
- 
-        self.create_subscription(
-            CompressedImage, '/csi_camera_1/compressed',
-            self.img_callback, qos_profile_sensor_data)
- 
-        # HSV 임계값 슬라이더 (OpenCV: H 0~179, S/V 0~255)
-        cv2.namedWindow('thresh')
-        cv2.createTrackbar('Y_H_low', 'thresh', 15, 179, lambda v: None)
-        cv2.createTrackbar('Y_H_high', 'thresh', 40, 179, lambda v: None)
-        cv2.createTrackbar('Y_S_low', 'thresh', 80, 255, lambda v: None)
-        cv2.createTrackbar('Y_V_low', 'thresh', 100, 255, lambda v: None)
-        cv2.createTrackbar('W_S_high', 'thresh', 60, 255, lambda v: None)
-        cv2.createTrackbar('W_V_low', 'thresh', 180, 255, lambda v: None)
- 
+        self.create_subscription(CompressedImage,'/csi_camera_1/compressed',self.img_callback,qos_profile_sensor_data)
         self.get_logger().info('Lane test started. Press q to quit.')
  
     def make_mask(self, hsv):
         g = lambda n: cv2.getTrackbarPos(n, 'thresh')
-        yellow = cv2.inRange(
-            hsv,
-            np.array([g('Y_H_low'), g('Y_S_low'), g('Y_V_low')]),
-            np.array([g('Y_H_high'), 255, 255]))
-        white = cv2.inRange(
-            hsv,
-            np.array([0, 0, g('W_V_low')]),
-            np.array([179, g('W_S_high'), 255]))
+        yellow = cv2.inRange(hsv,np.array(MIN_YEL_LINE),np.array(MAX_YEL_LINE))
+        white = cv2.inRange(hsv,np.array(MIN_WHI_LINE),np.array(MAX_WHI_LINE))
         return cv2.bitwise_or(yellow, white), yellow, white
  
     def img_callback(self, img):
@@ -52,8 +40,7 @@ class LaneTest(Node):
         hsv = cv2.cvtColor(dst, cv2.COLOR_BGR2HSV)
         thresh, yellow, white = self.make_mask(hsv)
  
-        lane_info = dr.lane_detect(thresh, cam_w=w, cam_h=roi.shape[0],
-                                   line_num=2, lane_width=300)
+        lane_info = dr.lane_detect(thresh, cam_w=w, cam_h=roi.shape[0],line_num=2, lane_width=300)
  
         if lane_info is not None and "theta" in lane_info:
             theta = lane_info["theta"]
