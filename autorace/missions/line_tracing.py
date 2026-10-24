@@ -18,9 +18,9 @@ from autorace import detector as dr
 from autorace import tracker as tr
 
 # 클래스 정의
-class Parking(LifecycleNode):
+class Line_tracing(LifecycleNode):
     def __init__(self):
-        super().__init__('parking')     # 메소드 상속
+        super().__init__('line_tracing')     # 메소드 상속
         self.get_logger().info('Lifecycle node created.')
         self.activate = False 
 
@@ -33,7 +33,7 @@ class Parking(LifecycleNode):
         self.odom_sbuscriber = self.create_subscription(Odometry, '/odom', self.odom_callback, self.qos_profile)
         self.CompressedImage = self.create_subscription(CompressedImage, '/csi_camera1/compressed', self.img_callback, self.qos_profile)
         self.get_logger().info("real node mode")
-        self.create_subscription(String, '/parking_action', self.check_action, self.qos_profile)
+        self.create_subscription(String, '/line_tracing_action', self.check_action, self.qos_profile)
         self.direction_publisher = self.create_lifecycle_publisher(String, '/direction', self.qos_profile)
         self.line_motor_publisher = self.create_lifecycle_publisher(String, '/line_motor_state', self.qos_profile)
         self.cmd_vel_publisher = self.create_lifecycle_publisher(TwistStamped, '/cmd_vel', self.qos_profile)
@@ -175,7 +175,7 @@ class Parking(LifecycleNode):
                 if distance >= 0.9:
                     self.checkpoint = False
                     msg = String()
-                    msg.data = 'parking'
+                    msg.data = 'line_tracing'
                     self.checkpoint_num += 1
                     self.line_motor_publisher.publish(msg)
                     self.stop()
@@ -228,7 +228,7 @@ class Parking(LifecycleNode):
                     self.direction_publisher.publish(msg)
                     msg.data = 'play'
                     self.line_motor_publisher.publish(msg)
-                    msg.data = 'parking'
+                    msg.data = 'line_tracing'
                     self.activate = False
                     cv2.destroyAllWindows()
                     self.mission_state_publisher.publish(msg)
@@ -264,7 +264,7 @@ class Parking(LifecycleNode):
         
 def main(args=None):
     rclpy.init(args=args)
-    node = Parking()
+    node = Line_tracing()
     try:
         rclpy.spin(node)
     except KeyboardInterrupt:
