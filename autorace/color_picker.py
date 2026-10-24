@@ -1,10 +1,10 @@
 import numpy as np
 import cv2
 
-import rclpy
-from rclpy.node import Node
-from sensor_msgs.msg import CompressedImage
-from cv_bridge import CvBridge, CvBridgeError
+import rclpy                                    # type: ignore
+from rclpy.node import Node                     # type: ignore
+from sensor_msgs.msg import CompressedImage     # type: ignore
+from cv_bridge import CvBridge, CvBridgeError   # type: ignore
 
 class ColorPicker(Node):
     def __init__(self):
