@@ -1,5 +1,5 @@
 import rclpy                                                    # type: ignore
-from rclpy.qos import QoSProfile                                # type: ignore
+from rclpy.qos import QoSProfile, qos_profile_sensor_data       # type: ignore
 from rclpy.lifecycle import LifecycleNode                       # type: ignore
 from rclpy.lifecycle import State, TransitionCallbackReturn     # type: ignore
 from std_msgs.msg import String                                 # type: ignore
@@ -8,8 +8,15 @@ from cv_bridge import CvBridge                                  # type: ignore
 from geometry_msgs.msg import TwistStamped                      # type: ignore
 
 import cv2
+import numpy as np
 
 from autorace import detector as dr
+
+MIN_WHI_LINE = np.array([25, 164, 166])
+MAX_WHI_LINE = np.array([33, 255, 249])
+
+MIN_YEL_LINE = np.array([26, 121, 159])
+MAX_YEL_LINE = np.array([35, 254, 255])
 
 
 # 클래스 정의
@@ -29,7 +36,7 @@ class Line_tracing(LifecycleNode):
         self.line_motor_publisher = self.create_lifecycle_publisher(String, '/line_motor_state', self.qos_profile)
         self.cmd_vel_publisher = self.create_lifecycle_publisher(TwistStamped, '/cmd_vel', self.qos_profile)
         self.action_subscriber = self.create_subscription(String, '/line_tracing_action', self.check_action, self.qos_profile)
-        self.img_subscriber = self.create_subscription(CompressedImage, '/csi_camera1/compressed', self.img_callback, self.qos_profile)
+        self.img_subscriber = self.create_subscription(CompressedImage, '/csi_camera_1/compressed', self.img_callback, qos_profile_sensor_data)
 
         self.cv_bridge = CvBridge()
 
@@ -40,12 +47,14 @@ class Line_tracing(LifecycleNode):
         self.get_logger().info('Configuring Complete')
         return TransitionCallbackReturn.SUCCESS
 
+
     # Inactive ➔ Active
     def on_activate(self, state: State):
         self.get_logger().info('Activating...')
         self.activate = True
         self.get_logger().info('Activating Complete')
         return super().on_activate(state)
+
 
     # Active ➔ Inactive
     def on_deactivate(self, state: State):
@@ -55,6 +64,7 @@ class Line_tracing(LifecycleNode):
         cv2.destroyAllWindows()
         self.get_logger().info('Deactivating Complete')
         return super().on_deactivate(state)
+
 
     # Inactive ➔ Unconfigured
     def on_cleanup(self, state: State):
@@ -68,6 +78,7 @@ class Line_tracing(LifecycleNode):
         self.get_logger().info('CleanUp Complete')
         return super().on_cleanup(state)
 
+
     # Any ➔ Finalized
     def on_shutdown(self, state: State):
         self.get_logger().info('Shutdowning...')
@@ -75,6 +86,12 @@ class Line_tracing(LifecycleNode):
         cv2.destroyAllWindows()
         self.get_logger().info('Shutdowning Complete')
         return super().on_shutdown(state)
+
+
+    def make_mask(self, hsv):
+        yellow = cv2.inRange(hsv, MIN_YEL_LINE, MAX_YEL_LINE)
+        white = cv2.inRange(hsv, MIN_WHI_LINE, MAX_WHI_LINE)
+        return cv2.bitwise_or(yellow, white), yellow, white
 
     # 이미지 토픽 콜백
     def img_callback(self, img):
@@ -87,10 +104,11 @@ class Line_tracing(LifecycleNode):
         # roi
         roi = src[int(h * 0.5):h, 0:w]
 
-        # 이미지 필터링 및 이진화
+        # 이미지 필터링 및 HSV 이진화
         dst = cv2.GaussianBlur(roi, (5, 5), 0)
-        gray = cv2.cvtColor(dst, cv2.COLOR_BGR2GRAY)
-        _, thresh = cv2.threshold(gray, 180, 255, cv2.THRESH_BINARY)
+        hsv = cv2.cvtColor(dst, cv2.COLOR_BGR2HSV)
+        thresh, yellow, white = self.make_mask(hsv)
+
         lane_info = dr.lane_detect(thresh, cam_w=w, cam_h=roi.shape[0], line_num=2, lane_width=300)
 
         # Lane tracing
@@ -104,13 +122,24 @@ class Line_tracing(LifecycleNode):
             self.cmd_vel_publisher.publish(twist_msg)
 
             # 목표점 시각화
-            if lane_info["target_point"] is not None:
-                cv2.circle(roi, lane_info["target_point"], 5, (0, 0, 255), -1)
+            tp = lane_info.get("target_point")
+            if tp is not None:
+                cv2.circle(roi, tuple(int(v) for v in tp), 5, (0, 0, 255), -1)
+
+            self.get_logger().info(
+                f'theta={theta:.1f}  angular.z={-self.kp * theta:.3f}',
+                throttle_duration_sec=0.5)
         else:
             self.stop()
+            self.get_logger().warn('LANE NOT DETECTED', throttle_duration_sec=0.5)
+
+        cv2.line(src, (0, int(h * 0.5)), (w, int(h * 0.5)), (255, 0, 0), 1)
+        cv2.line(src, (w // 2, int(h * 0.5)), (w // 2, h), (255, 255, 0), 1)
 
         cv2.imshow('cam', src)
         cv2.imshow('thresh', thresh)
+        cv2.imshow('yellow', yellow)
+        cv2.imshow('white', white)
 
         if cv2.waitKey(1) & 0xFF == ord('q'):
             self.stop()
