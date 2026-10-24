@@ -1,10 +1,14 @@
 import numpy as np
 import cv2
 
-import rclpy                                    # type: ignore
-from rclpy.node import Node                     # type: ignore
-from sensor_msgs.msg import CompressedImage     # type: ignore
-from cv_bridge import CvBridge, CvBridgeError   # type: ignore
+import rclpy                                                    # type: ignore
+from rclpy.qos import QoSProfile                                # type: ignore
+from rclpy.lifecycle import LifecycleNode                       # type: ignore
+from rclpy.lifecycle import State, TransitionCallbackReturn     # type: ignore
+from std_msgs.msg import String                                 # type: ignore
+from sensor_msgs.msg import CompressedImage                     # type: ignore
+from cv_bridge import CvBridge                                  # type: ignore
+from geometry_msgs.msg import TwistStamped                      # type: ignore
 
 class ColorPicker(Node):
     def __init__(self):
@@ -53,7 +57,7 @@ class ColorPicker(Node):
         self.current_hsv = cv2.cvtColor(src, cv2.COLOR_BGR2HSV)
         mask = cv2.inRange(self.current_hsv, self.hsv_val[:3], self.hsv_val[3:])
         mask2 = np.zeros_like(src)
-        mask2[mask > 0] = [127, 255, 255]
+        mask2[mask > 0] = [127, 127, 255]
 
         blended = cv2.addWeighted(src, 1.0, mask2, 0.5, 0)
         cv2.imshow("blended", blended)
