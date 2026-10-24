@@ -2,7 +2,6 @@ import numpy as np
 import logging
 
 from autorace import tracker as tr
-import params as pr
 
 
 logging.basicConfig(level=logging.INFO, format="[%(levelname)s %(lineno)d] %(message)s")
