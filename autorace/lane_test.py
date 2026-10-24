@@ -16,7 +16,7 @@ class LaneTest(Node):
         self.kp = 0.012
  
         self.create_subscription(
-            CompressedImage, '/csi_camera1/compressed',
+            CompressedImage, '/csi_camera_1/compressed',
             self.img_callback, qos_profile_sensor_data)
  
         # HSV 임계값 슬라이더 (OpenCV: H 0~179, S/V 0~255)
