@@ -1,7 +1,7 @@
 import numpy as np
 import logging
 
-import tracker as tr
+from autorace import tracker as tr
 import params as pr
 
 
