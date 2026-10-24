@@ -8,6 +8,10 @@ import params as pr
 logging.basicConfig(level=logging.INFO, format="[%(levelname)s %(lineno)d] %(message)s")
 
 
+MIN_DETECT_AREA = 100
+CURRENT_LINE_POS = 1.3
+
+
 # calculate theta
 def _get_theta(pos1, pos2): 
     dx = pos1[0] - pos2[0]
@@ -83,13 +87,13 @@ def lane_detect(mask, cam_w, cam_h, line_num, lane_width=300):
         }
 
     elif line_num == 1:
-        line_hulls = tr.extract_approxPolyDP(mask, min_area=pr.MIN_DETECT_AREA)
+        line_hulls = tr.extract_approxPolyDP(mask, min_area=MIN_DETECT_AREA)
         line_hulls = tr.sort_contour_area(line_hulls)
         if len(line_hulls) > 0:
             line_hull = line_hulls[0]
         else:
             return None
-        line_pos = tr.sel_contour_distance_point(line_hull, (cam_w/2, cam_h*pr.CURRENT_LINE_POS), 2)
+        line_pos = tr.sel_contour_distance_point(line_hull, (cam_w/2, cam_h*CURRENT_LINE_POS), 2)
 
         return{
             "target_point": line_pos,
