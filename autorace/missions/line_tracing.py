@@ -12,8 +12,8 @@ import numpy as np
 
 from autorace import detector as dr
 
-MIN_WHI_LINE = np.array([25, 164, 166])
-MAX_WHI_LINE = np.array([33, 255, 249])
+MIN_WHI_LINE = np.array([86, 20, 204])
+MAX_WHI_LINE = np.array([96, 43, 255])
 
 MIN_YEL_LINE = np.array([26, 121, 159])
 MAX_YEL_LINE = np.array([35, 254, 255])
@@ -35,7 +35,6 @@ class Line_tracing(LifecycleNode):
         self.direction_publisher = self.create_lifecycle_publisher(String, '/direction', self.qos_profile)
         self.line_motor_publisher = self.create_lifecycle_publisher(String, '/line_motor_state', self.qos_profile)
         self.cmd_vel_publisher = self.create_lifecycle_publisher(TwistStamped, '/cmd_vel', self.qos_profile)
-        self.action_subscriber = self.create_subscription(String, '/line_tracing_action', self.check_action, self.qos_profile)
         self.img_subscriber = self.create_subscription(CompressedImage, '/csi_camera_1/compressed', self.img_callback, qos_profile_sensor_data)
 
         self.cv_bridge = CvBridge()
@@ -51,6 +50,12 @@ class Line_tracing(LifecycleNode):
     def on_activate(self, state: State):
         self.get_logger().info('Activating...')
         self.activate = True
+
+        self.mission_state_publisher.on_activate(state)
+        self.direction_publisher.on_activate(state)
+        self.line_motor_publisher.on_activate(state)
+        self.cmd_vel_publisher.on_activate(state)
+
         self.get_logger().info('Activating Complete')
         return super().on_activate(state)
 
@@ -59,6 +64,12 @@ class Line_tracing(LifecycleNode):
     def on_deactivate(self, state: State):
         self.get_logger().info('Deactivating...')
         self.activate = False
+
+        self.mission_state_publisher.on_activate(state)
+        self.direction_publisher.on_activate(state)
+        self.line_motor_publisher.on_activate(state)
+        self.cmd_vel_publisher.on_activate(state)
+
         self.stop()
         cv2.destroyAllWindows()
         self.get_logger().info('Deactivating Complete')
