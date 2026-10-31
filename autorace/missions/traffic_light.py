@@ -1,0 +1,175 @@
+import numpy as np
+import cv2
+
+import rclpy                                                    # type: ignore
+from rclpy.qos import QoSProfile                                # type: ignore
+from rclpy.lifecycle import LifecycleNode                       # type: ignore
+from rclpy.lifecycle import State, TransitionCallbackReturn     # type: ignore
+from sensor_msgs.msg import CompressedImage                     # type: ignore
+from cv_bridge import CvBridge                                  # type: ignore
+
+
+MIN_RED_HSV = np.array([25, 164, 166])
+MAX_RED_HSV = np.array([33, 255, 249])
+
+MIN_GRE_HSV = np.array([26, 121, 159])
+MAX_GRE_HSV = np.array([35, 254, 255])
+
+
+class TrafficLight(LifecycleNode):
+    def __init__(self):
+        super().__init__('traffic_light')
+        self.declare_parameter('is_calibration_mode', False)
+        self.declare_parameter('frame_skip', 3)
+
+        self.bridge = CvBridge()
+        self.is_active = False
+        self.frame_count = 0
+
+        self.sub_image = None
+        self.pub_result = None
+        self.pub_mask_red = None
+        self.pub_mask_green = None
+
+        self.get_logger().info('Lifecycle node created.')
+
+
+    # Unconfigured -> Inactive
+    def on_configure(self, state: State):
+        self.get_logger().info('Configuring...')
+        self.is_calibration_mode = self.get_parameter('is_calibration_mode').value
+        self.frame_skip = max(1, self.get_parameter('frame_skip').value)
+        self.frame_count = 0
+
+        self.pub_result = self.create_lifecycle_publisher(
+            CompressedImage, '/detect/image_output/compressed', 1)
+
+        if self.is_calibration_mode:
+            self.pub_mask_red = self.create_lifecycle_publisher(
+                CompressedImage, '/detect/image_output_sub1/compressed', 1)
+            self.pub_mask_green = self.create_lifecycle_publisher(
+                CompressedImage, '/detect/image_output_sub3/compressed', 1)
+
+        self.qos_profile = QoSProfile(depth=10)
+        self.sub_image = self.create_subscription(
+            CompressedImage, '/csi_camera1/compressed', self.image_callback, self.qos_profile)
+
+        self.get_logger().info('Configuring Complete')
+        return TransitionCallbackReturn.SUCCESS
+
+
+    # Inactive -> Active
+    def on_activate(self, state: State):
+        self.get_logger().info('Activating...')
+        self.is_active = True
+        self.get_logger().info('Activating Complete')
+        return super().on_activate(state)
+
+
+    # Active -> Inactive
+    def on_deactivate(self, state: State):
+        self.get_logger().info('Deactivating...')
+        self.is_active = False
+        self.get_logger().info('Deactivating Complete')
+        return super().on_deactivate(state)
+
+
+    # Inactive -> Unconfigured
+    def on_cleanup(self, state: State):
+        self.get_logger().info('CleanUp...')
+        if self.sub_image is not None:
+            self.destroy_subscription(self.sub_image)
+            self.sub_image = None
+        for attr in ('pub_result', 'pub_mask_red', 'pub_mask_green'):
+            pub = getattr(self, attr)
+            if pub is not None:
+                self.destroy_publisher(pub)
+                setattr(self, attr, None)
+        self.get_logger().info('CleanUp Complete')
+        return super().on_cleanup(state)
+
+
+    # Any -> Finalized
+    def on_shutdown(self, state: State):
+        self.get_logger().info('Shutting down...')
+        self.is_active = False
+        return super().on_shutdown(state)
+
+
+    def hsv_mask(self, hsv):
+        red = cv2.inRange(hsv,np.array(MIN_RED_HSV),np.array(MAX_RED_HSV))
+        green = cv2.inRange(hsv,np.array(MIN_GRE_HSV),np.array(MAX_GRE_HSV))
+        return cv2.bitwise_or(red, green), red, green
+    
+
+    def image_callback(self, img):
+        if not self.is_active:
+            return
+
+        src = self.bridge.compressed_imgmsg_to_cv2(img, "bgr8")
+        dst = cv2.GaussianBlur(src, (5, 5), 0)
+        hsv = cv2.cvtColor(dst, cv2.COLOR_BGR2HSV)
+        thresh, mask_red, mask_green = self.hsv_mask(hsv)
+        masks = {'red': mask_red, 'green': mask_green}
+        
+        for color, text_color, mask_pub in (
+            ('red',   (0, 0, 255), self.pub_mask_red),
+            ('green', (0, 255, 0), self.pub_mask_green),
+        ):
+            mask = masks[color]
+            
+            if mask_pub is not None:
+                mask_pub.publish(self.bridge.cv2_to_compressed_imgmsg(mask, 'jpg'))
+
+            blurred = cv2.GaussianBlur(mask, (5, 5), 0)
+            point = self.find_circle(blurred)
+            
+            if point is not None:
+                self.get_logger().info(f'{color} detected')
+                cv2.putText(src, color.upper(), point,
+                            cv2.FONT_HERSHEY_DUPLEX, 0.5, text_color)
+
+        self.pub_result.publish(self.bridge.cv2_to_compressed_imgmsg(src, 'jpg'))
+
+
+    def find_circle(self, mask):
+        params = cv2.SimpleBlobDetector_Params()
+        params.minThreshold = 0
+        params.maxThreshold = 255
+        params.filterByColor = True
+        params.blobColor = 255              # 흰색 blob 검출 (마스크 반전 불필요)
+        params.filterByArea = True
+        params.minArea = 50
+        params.maxArea = 600
+        params.filterByCircularity = True
+        params.minCircularity = 0.5
+        params.filterByConvexity = True
+        params.minConvexity = 0.7
+
+        detector = cv2.SimpleBlobDetector_create(params)
+        keypoints = detector.detect(mask)
+        height, width = mask.shape[:2]
+        x_min, x_max = width // 2, width
+        y_min, y_max = height // 3, 2 * height // 3
+
+        for kp in keypoints:
+            x, y = int(kp.pt[0]), int(kp.pt[1])
+            if x_min < x < x_max and y_min < y < y_max:
+                return (x, y)
+        return None
+
+
+def main(args=None):
+    rclpy.init(args=args)
+    node = TrafficLight()
+    try:
+        rclpy.spin(node)
+    except KeyboardInterrupt:
+        pass
+    finally:
+        node.destroy_node()
+        rclpy.try_shutdown()
+
+
+if __name__ == '__main__':
+    main()
