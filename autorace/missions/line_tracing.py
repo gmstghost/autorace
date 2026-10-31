@@ -40,7 +40,6 @@ class Line_tracing(LifecycleNode):
 
         self.cv_bridge = CvBridge()
 
-        # 라인트레이싱 제어 변수
         self.kp = 0.012         # 각도 오차에 대한 P 게인
         self.base_speed = 0.1   # 전진 기본 속도 (m/s)
 
