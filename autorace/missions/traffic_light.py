@@ -10,11 +10,11 @@ from cv_bridge import CvBridge                                  # type: ignore
 from geometry_msgs.msg import TwistStamped                      # type: ignore
 
 
-MIN_RED_HSV = np.array([25, 164, 166])
-MAX_RED_HSV = np.array([33, 255, 249])
+MIN_RED_HSV = np.array([0, 232, 183])
+MAX_RED_HSV = np.array([179, 255, 224])
 
-MIN_GRE_HSV = np.array([26, 121, 159])
-MAX_GRE_HSV = np.array([35, 254, 255])
+MIN_GRE_HSV = np.array([50, 73, 186])
+MAX_GRE_HSV = np.array([68, 169, 235])
 
 
 class TrafficLight(LifecycleNode):
@@ -51,7 +51,7 @@ class TrafficLight(LifecycleNode):
             self.pub_mask_green = self.create_lifecycle_publisher(CompressedImage, '/detect/image_output_sub3/compressed', 1)
 
         self.qos_profile = QoSProfile(depth=10)
-        self.sub_image = self.create_subscription(CompressedImage, '/csi_camera1/compressed', self.image_callback, self.qos_profile)
+        self.sub_image = self.create_subscription(CompressedImage, '/csi_camera_1/compressed', self.image_callback, self.qos_profile)
 
         self.get_logger().info('Configuring Complete')
         return TransitionCallbackReturn.SUCCESS
@@ -140,7 +140,7 @@ class TrafficLight(LifecycleNode):
         if detected_color == 'red':
             twist_msg.twist.linear.x = 0.0  # 정지
         elif detected_color == 'green':
-            twist_msg.twist.linear.x = 0.2  # 전진 
+            twist_msg.twist.linear.x = 0.0  # 전진 
         else:
             twist_msg.twist.linear.x = 0.0  # 신호 미감지
             
