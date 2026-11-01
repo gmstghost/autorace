@@ -147,6 +147,20 @@ class TrafficLight(LifecycleNode):
         if self.pub_twist is not None:
             self.pub_twist.publish(twist_msg)
 
+        cv2.imshow('cam', src)
+        cv2.imshow('red', mask_red)
+        cv2.imshow('green', mask_green)
+
+        if cv2.waitKey(1) & 0xFF == ord('q'):
+            self.stop()
+            cv2.destroyAllWindows()
+            rclpy.shutdown()
+
+    def stop(self):
+        twist_msg = TwistStamped()
+        twist_msg.header.stamp = self.get_clock().now().to_msg()
+        twist_msg.header.frame_id = 'base_link'
+        self.cmd_vel_publisher.publish(twist_msg)
 
     def find_circle(self, mask):
         params = cv2.SimpleBlobDetector_Params()
