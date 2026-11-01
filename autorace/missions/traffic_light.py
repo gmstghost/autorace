@@ -102,15 +102,15 @@ class TrafficLight(LifecycleNode):
             return
 
         src = self.bridge.compressed_imgmsg_to_cv2(img, "bgr8")
-        dst = cv2.GaussianBlur(src, (5, 5), 0)
+        dst = cv2.GaussianBlur(src, (5, 5), 10)
         hsv = cv2.cvtColor(dst, cv2.COLOR_BGR2HSV)
         thresh, mask_red, mask_green = self.hsv_mask(hsv)
         masks = {'red': mask_red, 'green': mask_green}
         detected_color = None
         
         for color, text_color, mask_pub in (
-            ('red',   (0, 0, 255), self.pub_mask_red),
-            ('green', (0, 255, 0), self.pub_mask_green),
+            ('red',   (255, 255, 255), self.pub_mask_red),
+            ('green', (255, 255, 255), self.pub_mask_green),
         ):
             mask = masks[color]
             
@@ -172,8 +172,8 @@ class TrafficLight(LifecycleNode):
         params.filterByColor = True
         params.blobColor = 255              # 흰색 blob 검출 (마스크 반전 불필요)
         params.filterByArea = True
-        params.minArea = 50
-        params.maxArea = 600
+        params.minArea = 100
+        params.maxArea = 50000
         params.filterByCircularity = True
         params.minCircularity = 0.5
         params.filterByConvexity = True
@@ -182,7 +182,7 @@ class TrafficLight(LifecycleNode):
         detector = cv2.SimpleBlobDetector_create(params)
         keypoints = detector.detect(mask)
         height, width = mask.shape[:2]
-        x_min, x_max = width // 2, width
+        x_min, x_max = 0, width
         y_min, y_max = height // 3, 2 * height // 3
 
         for kp in keypoints:
