@@ -10,7 +10,6 @@ from cv_bridge import CvBridge                                  # type: ignore
 from geometry_msgs.msg import TwistStamped                      # type: ignore
 
 
-
 MIN_RED_HSV = np.array([25, 164, 166])
 MAX_RED_HSV = np.array([33, 255, 249])
 
@@ -32,6 +31,7 @@ class TrafficLight(LifecycleNode):
         self.pub_result = None
         self.pub_mask_red = None
         self.pub_mask_green = None
+        self.pub_twist = None
 
         self.get_logger().info('Lifecycle node created.')
 
@@ -43,18 +43,15 @@ class TrafficLight(LifecycleNode):
         self.frame_skip = max(1, self.get_parameter('frame_skip').value)
         self.frame_count = 0
 
-        self.pub_result = self.create_lifecycle_publisher(
-            CompressedImage, '/detect/image_output/compressed', 1)
+        self.pub_result = self.create_lifecycle_publisher(CompressedImage, '/detect/image_output/compressed', 1)
+        self.pub_twist = self.create_lifecycle_publisher(TwistStamped, '/cmd_vel', 10)
 
         if self.is_calibration_mode:
-            self.pub_mask_red = self.create_lifecycle_publisher(
-                CompressedImage, '/detect/image_output_sub1/compressed', 1)
-            self.pub_mask_green = self.create_lifecycle_publisher(
-                CompressedImage, '/detect/image_output_sub3/compressed', 1)
+            self.pub_mask_red = self.create_lifecycle_publisher(CompressedImage, '/detect/image_output_sub1/compressed', 1)
+            self.pub_mask_green = self.create_lifecycle_publisher(CompressedImage, '/detect/image_output_sub3/compressed', 1)
 
         self.qos_profile = QoSProfile(depth=10)
-        self.sub_image = self.create_subscription(
-            CompressedImage, '/csi_camera1/compressed', self.image_callback, self.qos_profile)
+        self.sub_image = self.create_subscription(CompressedImage, '/csi_camera1/compressed', self.image_callback, self.qos_profile)
 
         self.get_logger().info('Configuring Complete')
         return TransitionCallbackReturn.SUCCESS
@@ -82,7 +79,9 @@ class TrafficLight(LifecycleNode):
         if self.sub_image is not None:
             self.destroy_subscription(self.sub_image)
             self.sub_image = None
-        for attr in ('pub_result', 'pub_mask_red', 'pub_mask_green'):
+            
+        # 퍼블리셔 정리 목록에 pub_twist 추가
+        for attr in ('pub_result', 'pub_mask_red', 'pub_mask_green', 'pub_twist'):
             pub = getattr(self, attr)
             if pub is not None:
                 self.destroy_publisher(pub)
@@ -113,6 +112,7 @@ class TrafficLight(LifecycleNode):
         hsv = cv2.cvtColor(dst, cv2.COLOR_BGR2HSV)
         thresh, mask_red, mask_green = self.hsv_mask(hsv)
         masks = {'red': mask_red, 'green': mask_green}
+        detected_color = None
         
         for color, text_color, mask_pub in (
             ('red',   (0, 0, 255), self.pub_mask_red),
@@ -128,10 +128,24 @@ class TrafficLight(LifecycleNode):
             
             if point is not None:
                 self.get_logger().info(f'{color} detected')
-                cv2.putText(src, color.upper(), point,
-                            cv2.FONT_HERSHEY_DUPLEX, 0.5, text_color)
+                cv2.putText(src, color.upper(), point, cv2.FONT_HERSHEY_DUPLEX, 0.5, text_color)
+                detected_color = color
 
         self.pub_result.publish(self.bridge.cv2_to_compressed_imgmsg(src, 'jpg'))
+
+        twist_msg = TwistStamped()
+        twist_msg.header.stamp = self.get_clock().now().to_msg()
+        twist_msg.header.frame_id = "base_link"
+        
+        if detected_color == 'red':
+            twist_msg.twist.linear.x = 0.0  # 정지
+        elif detected_color == 'green':
+            twist_msg.twist.linear.x = 0.2  # 전진 
+        else:
+            twist_msg.twist.linear.x = 0.0  # 신호 미감지
+            
+        if self.pub_twist is not None:
+            self.pub_twist.publish(twist_msg)
 
 
     def find_circle(self, mask):
