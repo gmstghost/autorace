@@ -118,11 +118,20 @@ class TrafficLight(LifecycleNode):
                 mask_pub.publish(self.bridge.cv2_to_compressed_imgmsg(mask, 'jpg'))
 
             blurred = cv2.GaussianBlur(mask, (5, 5), 0)
-            point = self.find_circle(blurred)
+            circle = self.find_circle(blurred)
             
-            if point is not None:
+            if circle is not None:
                 self.get_logger().info(f'{color} detected')
-                cv2.putText(src, color.upper(), point, cv2.FONT_HERSHEY_DUPLEX, 0.5, text_color)
+                x, y, r = circle
+                
+                padding = 5
+                top_left = (x - r - padding, y - r - padding)
+                bottom_right = (x + r + padding, y + r + padding)
+                
+                cv2.rectangle(src, top_left, bottom_right, text_color, 2)
+                text_pos = (top_left[0], top_left[1] - 5)
+                cv2.putText(src, color.upper(), text_pos, cv2.FONT_HERSHEY_DUPLEX, 0.5, text_color, 1)
+                
                 detected_color = color
 
         self.pub_result.publish(self.bridge.cv2_to_compressed_imgmsg(src, 'jpg'))
@@ -178,8 +187,9 @@ class TrafficLight(LifecycleNode):
 
         for kp in keypoints:
             x, y = int(kp.pt[0]), int(kp.pt[1])
+            radius = int(kp.size / 2)
             if x_min < x < x_max and y_min < y < y_max:
-                return (x, y)
+                return (x, y, radius)
         return None
 
 
