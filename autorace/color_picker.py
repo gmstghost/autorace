@@ -1,3 +1,5 @@
+# GDK_BACKEND=x11 /usr/bin/python3 /home/jibak/turtlebot3_ws/src/autorace/autorace/color_picker.py
+
 import numpy as np
 import cv2
 
