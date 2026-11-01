@@ -1,4 +1,4 @@
-# GDK_BACKEND=x11 /usr/bin/python3
+# GDK_BACKEND=x11 /usr/bin/python3 /home/jibak/turtlebot3_ws/src/autorace/autorace/color_picker_copy.py
 import os
 import numpy as np
 import cv2
