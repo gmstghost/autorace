@@ -9,7 +9,7 @@ import rclpy                                        # type: ignore
 from rclpy.node import Node                         # type: ignore
 from sensor_msgs.msg import CompressedImage         # type: ignore
 
-PARAM_FILE = 'color_params.py'
+PARAM_FILE = '/home/jibak/turtlebot3_ws/src/autorace/autorace/color_params.py'
 
 class ColorPickerNode(Node):
     def __init__(self, ui_app):
