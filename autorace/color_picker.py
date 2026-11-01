@@ -56,7 +56,7 @@ class ColorPicker(Node):
         mask2[mask > 0] = [127, 0, 255]
 
         blended = src.copy()
-        blended[mask > 0] = cv2.addWeighted(src[mask > 0], 0.5, mask2[mask > 0], 0.5, 0)
+        blended[mask > 0] = (src[mask > 0] * 0.5 + mask2[mask > 0] * 0.5).astype(np.uint8)
         cv2.imshow("blended", blended)
 
         # 키입력 처리
