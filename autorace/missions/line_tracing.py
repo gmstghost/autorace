@@ -127,6 +127,7 @@ class Line_tracing(LifecycleNode):
 
             twist_msg = TwistStamped()
             twist_msg.header.stamp = self.get_clock().now().to_msg()
+            twist_msg.header.frame_id = 'base_link'
             twist_msg.twist.linear.x = self.base_speed
             twist_msg.twist.angular.z = -self.kp * theta
             self.cmd_vel_publisher.publish(twist_msg)
@@ -157,9 +158,10 @@ class Line_tracing(LifecycleNode):
             rclpy.shutdown()
 
     def stop(self):
-        msg = TwistStamped()
-        msg.header.stamp = self.get_clock().now().to_msg()
-        self.cmd_vel_publisher.publish(msg)
+        twist_msg = TwistStamped()
+        twist_msg.header.stamp = self.get_clock().now().to_msg()
+        twist_msg.header.frame_id = 'base_link'
+        self.cmd_vel_publisher.publish(twist_msg)
 
 
 def main(args=None):
