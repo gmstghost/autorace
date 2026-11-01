@@ -120,11 +120,14 @@ class Line_tracing(LifecycleNode):
         hsv = cv2.cvtColor(dst, cv2.COLOR_BGR2HSV)
         thresh, yellow, white = self.make_mask(hsv)
 
-        lane_info = dr.lane_detect(thresh, cam_w=w, cam_h=roi.shape[0], line_num=2, lane_width=300)
+        cur_pos = (w / 2 - roi_w, roi.shape[0])
+        lanes = dr.lane_detect_yw(yellow, white, cur_pos, lane_width=300)
+
+        lanes = dr.lane_detect(thresh, cam_w=w, cam_h=roi.shape[0], line_num=2, lane_width=300)
 
         # Lane tracing
-        if lane_info is not None and "theta" in lane_info:
-            theta = lane_info["theta"]
+        if lanes is not None and "theta" in lanes:
+            theta = lanes["theta"]
 
             twist_msg = TwistStamped()
             twist_msg.header.stamp = self.get_clock().now().to_msg()
@@ -134,9 +137,16 @@ class Line_tracing(LifecycleNode):
             self.cmd_vel_publisher.publish(twist_msg)
 
             # 목표점 시각화
-            tp = lane_info.get("target_point")
+            tp = lanes.get("target_point")
             if tp is not None:
                 cv2.circle(roi, tuple(int(v) for v in tp), 5, (0, 0, 255), -1)
+
+            # 노란색 / 흰색 기준점 시각화
+            lc, rc = lanes.get("left_center"), lanes.get("right_center")
+            if lc is not None:
+                cv2.circle(roi, tuple(int(v) for v in lc), 4, (0, 255, 255), -1)
+            if rc is not None:
+                cv2.circle(roi, tuple(int(v) for v in rc), 4, (255, 255, 255), -1)
 
             self.get_logger().info(
                 f'theta={theta:.1f}  angular.z={-self.kp * theta:.3f}',
