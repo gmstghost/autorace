@@ -22,7 +22,8 @@ setup(
         'console_scripts': [
             'parking = autorace.missions.parking:main',
             'line_tracing = autorace.missions.line_tracing:main',
-            'test_cam_cali = autorace.test_cam_cali:main',
+            'traffic_light = autorace.missions.traffic_light:main',
+            'color_picker = autorace.color_picker:main',
         ],
     },
 )
