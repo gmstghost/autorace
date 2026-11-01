@@ -110,9 +110,10 @@ class Line_tracing(LifecycleNode):
 
         src = self.cv_bridge.compressed_imgmsg_to_cv2(img, "bgr8")
         h, w = src.shape[:2]
+        roi_w = int(w//5)  
+        roi_h = int(h*7/4) 
 
-        # roi
-        roi = src[int(h * 0.5):h, 0:w]
+        roi = src[roi_h:, roi_w:]
 
         # 이미지 필터링 및 HSV 이진화
         dst = cv2.GaussianBlur(roi, (5, 5), 0)
