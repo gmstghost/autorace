@@ -12,11 +12,11 @@ import numpy as np
 
 from autorace import detector as dr
 
-MIN_WHI_LINE = np.array([86, 20, 204])
-MAX_WHI_LINE = np.array([96, 43, 255])
+MIN_WHI_LINE = np.array([0, 0, 183])
+MAX_WHI_LINE = np.array([173, 19, 255])
 
-MIN_YEL_LINE = np.array([26, 121, 159])
-MAX_YEL_LINE = np.array([35, 254, 255])
+MIN_YEL_LINE = np.array([26, 141, 204])
+MAX_YEL_LINE = np.array([33, 255, 255])
 
 
 # 클래스 정의
