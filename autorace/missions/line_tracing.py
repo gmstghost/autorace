@@ -111,7 +111,7 @@ class Line_tracing(LifecycleNode):
         src = self.cv_bridge.compressed_imgmsg_to_cv2(img, "bgr8")
         h, w = src.shape[:2]
         roi_w = int(w//5)  
-        roi_h = int(h*7/4) 
+        roi_h = int(h*4/7) 
 
         roi = src[roi_h:, roi_w:]
 
