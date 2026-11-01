@@ -8,15 +8,9 @@ from cv_bridge import CvBridge                                  # type: ignore
 from geometry_msgs.msg import TwistStamped                      # type: ignore
 
 import cv2
-import numpy as np
 
 from autorace import detector as dr
-
-MIN_WHI_LINE = np.array([0, 0, 183])
-MAX_WHI_LINE = np.array([173, 19, 255])
-
-MIN_YEL_LINE = np.array([26, 141, 204])
-MAX_YEL_LINE = np.array([33, 255, 255])
+from autorace import color_params as cpr
 
 
 # 클래스 정의
@@ -99,8 +93,8 @@ class Line_tracing(LifecycleNode):
 
 
     def make_mask(self, hsv):
-        yellow = cv2.inRange(hsv, MIN_YEL_LINE, MAX_YEL_LINE)
-        white = cv2.inRange(hsv, MIN_WHI_LINE, MAX_WHI_LINE)
+        yellow = cv2.inRange(hsv, cpr.MIN_YEL_LINE, cpr.MAX_YEL_LINE)
+        white = cv2.inRange(hsv, cpr.MIN_WHI_LINE, cpr.MAX_WHI_LINE)
         return cv2.bitwise_or(yellow, white), yellow, white
 
     # 이미지 토픽 콜백

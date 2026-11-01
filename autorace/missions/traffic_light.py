@@ -1,6 +1,3 @@
-import numpy as np
-import cv2
-
 import rclpy                                                    # type: ignore
 from rclpy.qos import QoSProfile                                # type: ignore
 from rclpy.lifecycle import LifecycleNode                       # type: ignore
@@ -9,12 +6,9 @@ from sensor_msgs.msg import CompressedImage                     # type: ignore
 from cv_bridge import CvBridge                                  # type: ignore
 from geometry_msgs.msg import TwistStamped                      # type: ignore
 
+import cv2
 
-MIN_RED_HSV = np.array([0, 232, 183])
-MAX_RED_HSV = np.array([179, 255, 224])
-
-MIN_GRE_HSV = np.array([50, 73, 186])
-MAX_GRE_HSV = np.array([68, 169, 235])
+from autorace import color_params as cpr
 
 
 class TrafficLight(LifecycleNode):
@@ -98,8 +92,8 @@ class TrafficLight(LifecycleNode):
 
 
     def hsv_mask(self, hsv):
-        red = cv2.inRange(hsv,np.array(MIN_RED_HSV),np.array(MAX_RED_HSV))
-        green = cv2.inRange(hsv,np.array(MIN_GRE_HSV),np.array(MAX_GRE_HSV))
+        red = cv2.inRange(hsv,cpr.MIN_RED_HSV,cpr.MAX_RED_HSV)
+        green = cv2.inRange(hsv,cpr.MIN_GRE_HSV,cpr.MAX_GRE_HSV)
         return cv2.bitwise_or(red, green), red, green
     
 
