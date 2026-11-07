@@ -34,7 +34,7 @@ class Line_tracing(LifecycleNode):
         self.line_motor_subscriber = self.create_subscription(String, '/line_motor_state', self.line_motor_callback, self.qos_profile)
 
         self.cv_bridge = CvBridge()
-        self.motor_enabled = False      # 출발 신호(play)를 받기 전까지 정지
+        self.motor_enabled = False
 
         self.kp = 0.012         # 각도 오차에 대한 P 게인
         self.base_speed = 0.1   # 전진 기본 속도 (m/s)
@@ -92,15 +92,16 @@ class Line_tracing(LifecycleNode):
         return super().on_shutdown(state)
 
 
-    # 출발 신호: play만 반영하고 다른 메시지는 무시
     def line_motor_callback(self, msg):
         if msg.data == 'play':
             self.motor_enabled = True
+
 
     def make_mask(self, hsv):
         yellow = cv2.inRange(hsv, cpr.MIN_YEL_LINE, cpr.MAX_YEL_LINE)
         white = cv2.inRange(hsv, cpr.MIN_WHI_LINE, cpr.MAX_WHI_LINE)
         return cv2.bitwise_or(yellow, white), yellow, white
+
 
     # 이미지 토픽 콜백
     def img_callback(self, img):
