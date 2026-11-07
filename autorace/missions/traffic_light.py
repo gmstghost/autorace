@@ -1,10 +1,10 @@
 import rclpy                                                    # type: ignore
-from rclpy.qos import QoSProfile                                # type: ignore
+from rclpy.qos import qos_profile_sensor_data                    # type: ignore
 from rclpy.lifecycle import LifecycleNode                       # type: ignore
 from rclpy.lifecycle import State, TransitionCallbackReturn     # type: ignore
+from std_msgs.msg import String                                 # type: ignore
 from sensor_msgs.msg import CompressedImage                     # type: ignore
 from cv_bridge import CvBridge                                  # type: ignore
-from geometry_msgs.msg import TwistStamped                      # type: ignore
 
 import cv2
 
@@ -16,16 +16,21 @@ class TrafficLight(LifecycleNode):
         super().__init__('traffic_light')
         self.declare_parameter('is_calibration_mode', False)
         self.declare_parameter('frame_skip', 3)
+        self.declare_parameter('confirm_frames', 5)     # 초록불 확정에 필요한 연속 프레임 수
+        self.declare_parameter('image_topic', '/csi_camera_1/compressed')
 
         self.bridge = CvBridge()
         self.is_active = False
         self.frame_count = 0
+        self.green_count = 0
+        self.green_confirmed = False
 
         self.sub_image = None
         self.pub_result = None
         self.pub_mask_red = None
         self.pub_mask_green = None
-        self.pub_twist = None
+        self.pub_mission_state = None
+        self.pub_line_motor = None
 
         self.get_logger().info('Lifecycle node created.')
 
@@ -35,17 +40,19 @@ class TrafficLight(LifecycleNode):
         self.get_logger().info('Configuring...')
         self.is_calibration_mode = self.get_parameter('is_calibration_mode').value
         self.frame_skip = max(1, self.get_parameter('frame_skip').value)
+        self.confirm_frames = max(1, self.get_parameter('confirm_frames').value)
+        image_topic = self.get_parameter('image_topic').value
         self.frame_count = 0
 
         self.pub_result = self.create_lifecycle_publisher(CompressedImage, '/detect/image_output/compressed', 1)
-        self.pub_twist = self.create_lifecycle_publisher(TwistStamped, '/cmd_vel', 10)
+        self.pub_mission_state = self.create_lifecycle_publisher(String, '/mission_state', 10)
+        self.pub_line_motor = self.create_lifecycle_publisher(String, '/line_motor_state', 10)
 
         if self.is_calibration_mode:
             self.pub_mask_red = self.create_lifecycle_publisher(CompressedImage, '/detect/image_output_sub1/compressed', 1)
             self.pub_mask_green = self.create_lifecycle_publisher(CompressedImage, '/detect/image_output_sub3/compressed', 1)
 
-        self.qos_profile = QoSProfile(depth=10)
-        self.sub_image = self.create_subscription(CompressedImage, '/csi_camera_1/compressed', self.image_callback, self.qos_profile)
+        self.sub_image = self.create_subscription(CompressedImage, image_topic, self.image_callback, qos_profile_sensor_data)
 
         self.get_logger().info('Configuring Complete')
         return TransitionCallbackReturn.SUCCESS
@@ -54,6 +61,8 @@ class TrafficLight(LifecycleNode):
     # Inactive -> Active
     def on_activate(self, state: State):
         self.get_logger().info('Activating...')
+        self.green_count = 0
+        self.green_confirmed = False
         self.is_active = True
         self.get_logger().info('Activating Complete')
         return super().on_activate(state)
@@ -63,6 +72,7 @@ class TrafficLight(LifecycleNode):
     def on_deactivate(self, state: State):
         self.get_logger().info('Deactivating...')
         self.is_active = False
+        cv2.destroyAllWindows()
         self.get_logger().info('Deactivating Complete')
         return super().on_deactivate(state)
 
@@ -74,8 +84,7 @@ class TrafficLight(LifecycleNode):
             self.destroy_subscription(self.sub_image)
             self.sub_image = None
             
-        # 퍼블리셔 정리 목록에 pub_twist 추가
-        for attr in ('pub_result', 'pub_mask_red', 'pub_mask_green', 'pub_twist'):
+        for attr in ('pub_result', 'pub_mask_red', 'pub_mask_green', 'pub_mission_state', 'pub_line_motor'):
             pub = getattr(self, attr)
             if pub is not None:
                 self.destroy_publisher(pub)
@@ -136,34 +145,32 @@ class TrafficLight(LifecycleNode):
 
         self.pub_result.publish(self.bridge.cv2_to_compressed_imgmsg(src, 'jpg'))
 
-        twist_msg = TwistStamped()
-        twist_msg.header.stamp = self.get_clock().now().to_msg()
-        twist_msg.header.frame_id = "base_link"
-        
-        if detected_color == 'red':
-            twist_msg.twist.linear.x = 0.0  # 정지
-        elif detected_color == 'green':
-            twist_msg.twist.linear.x = 0.0  # 전진 
-        else:
-            twist_msg.twist.linear.x = 0.0  # 신호 미감지
-            
-        if self.pub_twist is not None:
-            self.pub_twist.publish(twist_msg)
+        self.update_signal(detected_color)
 
         cv2.imshow('cam', src)
         cv2.imshow('red', mask_red)
         cv2.imshow('green', mask_green)
 
         if cv2.waitKey(1) & 0xFF == ord('q'):
-            self.stop()
             cv2.destroyAllWindows()
             rclpy.shutdown()
 
-    def stop(self):
-        twist_msg = TwistStamped()
-        twist_msg.header.stamp = self.get_clock().now().to_msg()
-        twist_msg.header.frame_id = 'base_link'
-        self.cmd_vel_publisher.publish(twist_msg)
+    # 초록불이 연속으로 confirm_frames번 감지되면 출발 신호와 미션 완료를 한 번만 보냄
+    def update_signal(self, color):
+        self.green_count = self.green_count + 1 if color == 'green' else 0
+
+        if self.green_confirmed or self.green_count < self.confirm_frames:
+            return
+
+        self.green_confirmed = True
+        self.get_logger().info('Green light confirmed')
+        msg = String()
+        msg.data = 'play'
+        self.pub_line_motor.publish(msg)
+
+        msg = String()
+        msg.data = 'traffic_light'
+        self.pub_mission_state.publish(msg)
 
     def find_circle(self, mask):
         params = cv2.SimpleBlobDetector_Params()

@@ -17,6 +17,7 @@ from autorace import color_params as cpr
 class Line_tracing(LifecycleNode):
     def __init__(self):
         super().__init__('line_tracing')
+        self.declare_parameter('image_topic', '/csi_camera_1/compressed')
         self.get_logger().info('Lifecycle node created.')
         self.activate = False
 
@@ -27,11 +28,13 @@ class Line_tracing(LifecycleNode):
 
         self.mission_state_publisher = self.create_lifecycle_publisher(String, '/mission_state', self.qos_profile)
         self.direction_publisher = self.create_lifecycle_publisher(String, '/direction', self.qos_profile)
-        self.line_motor_publisher = self.create_lifecycle_publisher(String, '/line_motor_state', self.qos_profile)
         self.cmd_vel_publisher = self.create_lifecycle_publisher(TwistStamped, '/cmd_vel', self.qos_profile)
-        self.img_subscriber = self.create_subscription(CompressedImage, '/csi_camera_1/compressed', self.img_callback, qos_profile_sensor_data)
+        image_topic = self.get_parameter('image_topic').value
+        self.img_subscriber = self.create_subscription(CompressedImage, image_topic, self.img_callback, qos_profile_sensor_data)
+        self.line_motor_subscriber = self.create_subscription(String, '/line_motor_state', self.line_motor_callback, self.qos_profile)
 
         self.cv_bridge = CvBridge()
+        self.motor_enabled = False      # 출발 신호(play)를 받기 전까지 정지
 
         self.kp = 0.012         # 각도 오차에 대한 P 게인
         self.base_speed = 0.1   # 전진 기본 속도 (m/s)
@@ -47,7 +50,6 @@ class Line_tracing(LifecycleNode):
 
         self.mission_state_publisher.on_activate(state)
         self.direction_publisher.on_activate(state)
-        self.line_motor_publisher.on_activate(state)
         self.cmd_vel_publisher.on_activate(state)
 
         self.get_logger().info('Activating Complete')
@@ -61,7 +63,6 @@ class Line_tracing(LifecycleNode):
 
         self.mission_state_publisher.on_activate(state)
         self.direction_publisher.on_activate(state)
-        self.line_motor_publisher.on_activate(state)
         self.cmd_vel_publisher.on_activate(state)
 
         self.stop()
@@ -75,10 +76,9 @@ class Line_tracing(LifecycleNode):
         self.get_logger().info('CleanUp...')
         self.destroy_publisher(self.mission_state_publisher)
         self.destroy_publisher(self.direction_publisher)
-        self.destroy_publisher(self.line_motor_publisher)
         self.destroy_publisher(self.cmd_vel_publisher)
         self.destroy_subscription(self.img_subscriber)
-        self.destroy_subscription(self.action_subscriber)
+        self.destroy_subscription(self.line_motor_subscriber)
         self.get_logger().info('CleanUp Complete')
         return super().on_cleanup(state)
 
@@ -91,6 +91,11 @@ class Line_tracing(LifecycleNode):
         self.get_logger().info('Shutdowning Complete')
         return super().on_shutdown(state)
 
+
+    # 출발 신호: play만 반영하고 다른 메시지는 무시
+    def line_motor_callback(self, msg):
+        if msg.data == 'play':
+            self.motor_enabled = True
 
     def make_mask(self, hsv):
         yellow = cv2.inRange(hsv, cpr.MIN_YEL_LINE, cpr.MAX_YEL_LINE)
@@ -117,7 +122,9 @@ class Line_tracing(LifecycleNode):
         lanes = dr.lane_detect(yellow, white, cur_pos, lane_width=300)
 
         # Lane tracing
-        if lanes is not None and "theta" in lanes:
+        if not self.motor_enabled:
+            self.stop()
+        elif lanes is not None and "theta" in lanes:
             theta = lanes["theta"]
 
             twist_msg = TwistStamped()
