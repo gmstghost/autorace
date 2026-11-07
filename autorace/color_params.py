@@ -18,5 +18,5 @@ MAX_GRE_HSV = np.array([64, 204, 255])
 
 # =============  intersection sign  =============
 
-MIN_BLU_SIGN = np.array([105, 120, 60])
-MAX_BLU_SIGN = np.array([119, 255, 180])
+MIN_BLU_SIGN = np.array([105, 228, 64])
+MAX_BLU_SIGN = np.array([116, 255, 233])
