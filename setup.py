@@ -20,7 +20,7 @@ setup(
     tests_require=['pytest'],
     entry_points={
         'console_scripts': [
-            'parking = autorace.missions.parking:main',
+            'intersection = autorace.missions.intersection:main',
             'line_tracing = autorace.missions.line_tracing:main',
             'traffic_light = autorace.missions.traffic_light:main',
             'color_picker = autorace.color_picker:main',

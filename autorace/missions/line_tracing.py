@@ -32,9 +32,11 @@ class Line_tracing(LifecycleNode):
         image_topic = self.get_parameter('image_topic').value
         self.img_subscriber = self.create_subscription(CompressedImage, image_topic, self.img_callback, qos_profile_sensor_data)
         self.line_motor_subscriber = self.create_subscription(String, '/line_motor_state', self.line_motor_callback, self.qos_profile)
+        self.direction_subscriber = self.create_subscription(String, '/direction', self.direction_callback, self.qos_profile)
 
         self.cv_bridge = CvBridge()
         self.motor_enabled = False
+        self.direction = None   # 갈림길 진행 방향 ('left', 'right', None)
 
         self.kp = 0.012         # 각도 오차에 대한 P 게인
         self.base_speed = 0.1   # 전진 기본 속도 (m/s)
@@ -79,6 +81,7 @@ class Line_tracing(LifecycleNode):
         self.destroy_publisher(self.cmd_vel_publisher)
         self.destroy_subscription(self.img_subscriber)
         self.destroy_subscription(self.line_motor_subscriber)
+        self.destroy_subscription(self.direction_subscriber)
         self.get_logger().info('CleanUp Complete')
         return super().on_cleanup(state)
 
@@ -95,6 +98,10 @@ class Line_tracing(LifecycleNode):
     def line_motor_callback(self, msg):
         if msg.data == 'play':
             self.motor_enabled = True
+
+
+    def direction_callback(self, msg):
+        self.direction = msg.data if msg.data in ('left', 'right') else None
 
 
     def make_mask(self, hsv):
@@ -120,7 +127,7 @@ class Line_tracing(LifecycleNode):
         thresh, yellow, white = self.make_mask(hsv)
 
         cur_pos = (w / 2, roi.shape[0])
-        lanes = dr.lane_detect(yellow, white, cur_pos, lane_width=300)
+        lanes = dr.lane_detect(yellow, white, cur_pos, lane_width=300, direction=self.direction)
 
         # Lane tracing
         if not self.motor_enabled:

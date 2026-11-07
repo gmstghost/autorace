@@ -1,3 +1,4 @@
+import cv2
 import numpy as np
 import logging
 
@@ -9,6 +10,12 @@ logging.basicConfig(level=logging.INFO, format="[%(levelname)s %(lineno)d] %(mes
 
 MIN_DETECT_AREA = 100
 CURRENT_LINE_POS = 1.3
+
+MIN_SIGN_AREA = 400             # 이보다 작은 표지판은 화살표를 읽을 수 없음 (px^2)
+MIN_SIGN_CIRCULARITY = 0.6      # 비스듬히 보여 타원이 된 표지판까지 허용
+MIN_ARROW_RATIO = 0.05          # 표지판 면적 대비 화살표 면적 범위
+MAX_ARROW_RATIO = 0.6
+MIN_TAIL_OFFSET = 0.15          # 꼬리가 중앙에서 이 비율 이상 치우쳐야 방향 판단 (화살표 폭 기준)
 
 
 # calculate theta
@@ -36,32 +43,113 @@ def _cal_target_point(left_center, right_center, lane_width):
     return None         # no lane
 
 
-def lane_detect(yellow_mask, white_mask, cur_pos, lane_width=300):
-    # yellow (left)
-    yellow_hulls = tr.extract_lane_contours(yellow_mask, min_length=50, min_aspect_ratio=2.0)
-    if not yellow_hulls:
-        return None
- 
-    left_hull = yellow_hulls[0]                         # longest yellow contour
-    left_center = tr.get_lookahead_point(left_hull)
- 
-    # white (right)
-    right_hull, right_center = None, None
-    for hull in tr.extract_lane_contours(white_mask, min_length=50, min_aspect_ratio=2.0):
-        center = tr.get_lookahead_point(hull)
-        if center[0] > left_center[0]:
-            right_hull, right_center = hull, center
-            break
- 
+# (hull, lookahead point) sorted by x
+def _lanes_by_x(mask):
+    hulls = tr.extract_lane_contours(mask, min_length=50, min_aspect_ratio=2.0)
+    lanes = [(hull, tr.get_lookahead_point(hull)) for hull in hulls]
+    return sorted(lanes, key=lambda lane: lane[1][0])
+
+
+# 갈림길에서는 (카메라 기준 왼쪽부터) 바깥 노랑, 섬 흰색, 섬 노랑, 바깥 흰색이 보인다.
+# 진행할 쪽의 바깥 차선을 먼저 고르고, 그 옆의 섬 차선을 짝으로 고른다.
+def _select_fork_lanes(yellow_mask, white_mask, direction):
+    yellows, whites = _lanes_by_x(yellow_mask), _lanes_by_x(white_mask)
+
+    if direction == 'left':
+        left = yellows[0] if yellows else None
+        right = next((w for w in whites if left is None or w[1][0] > left[1][0]), None)
+    else:
+        right = whites[-1] if whites else None
+        left = next((y for y in reversed(yellows) if right is None or y[1][0] < right[1][0]), None)
+
+    return left or (None, None), right or (None, None)
+
+
+# direction: None이면 일반 주행, 'left'/'right'면 해당 갈림길 차선을 선택
+def lane_detect(yellow_mask, white_mask, cur_pos, lane_width=300, direction=None):
+    if direction in ('left', 'right'):
+        (left_hull, left_center), (right_hull, right_center) = _select_fork_lanes(yellow_mask, white_mask, direction)
+        if left_center is None and right_center is None:
+            return None
+    else:
+        # yellow (left)
+        yellow_hulls = tr.extract_lane_contours(yellow_mask, min_length=50, min_aspect_ratio=2.0)
+        if not yellow_hulls:
+            return None
+
+        left_hull = yellow_hulls[0]                         # longest yellow contour
+        left_center = tr.get_lookahead_point(left_hull)
+
+        # white (right)
+        right_hull, right_center = None, None
+        for hull in tr.extract_lane_contours(white_mask, min_length=50, min_aspect_ratio=2.0):
+            center = tr.get_lookahead_point(hull)
+            if center[0] > left_center[0]:
+                right_hull, right_center = hull, center
+                break
+
     target_pt = _cal_target_point(left_center, right_center, lane_width)
     theta = _get_theta(cur_pos, target_pt)
- 
+
+    if left_center is not None and right_center is not None:
+        mode = "both"
+    else:
+        mode = "yellow_only" if left_center is not None else "white_only"
+
     return {
         "theta": theta,
         "target_point": target_pt,
-        "mode": "both" if right_center is not None else "yellow_only",
+        "mode": mode,
         "left_hull": left_hull,
         "right_hull": right_hull,
         "left_center": left_center,
         "right_center": right_center
     }
+
+
+# 좌/우회전 화살표는 꼬리가 아래로 뻗어 있고 머리는 꼬리 반대쪽을 향한다.
+# 화살표 아래쪽 1/4(꼬리)의 좌우 위치로 방향을 판단한다.
+def _arrow_direction(holes, sign_area):
+    if not holes:
+        return None
+
+    arrow = max(holes, key=cv2.contourArea)
+    ratio = cv2.contourArea(arrow) / sign_area
+    if not MIN_ARROW_RATIO <= ratio <= MAX_ARROW_RATIO:
+        return None
+
+    x, y, w, h = cv2.boundingRect(arrow)
+    filled = np.zeros((h, w), dtype=np.uint8)
+    cv2.drawContours(filled, [arrow], -1, 255, -1, offset=(-x, -y))
+
+    tail_columns = np.nonzero(filled[-max(1, h // 4):])[1]
+    tail_offset = (tail_columns.mean() - (w - 1) / 2) / w
+
+    if abs(tail_offset) < MIN_TAIL_OFFSET:
+        return None
+    return 'left' if tail_offset > 0 else 'right'
+
+
+# 파란 원 안의 구멍을 화살표로 보고 방향을 읽는다. 화살표가 없는 파란 물체는 제외된다.
+# RETR_CCOMP는 얇은 바깥 테두리 안에 있는 파란 원도 최상위로 찾아준다.
+def detect_arrow_signs(blue_mask, min_area=MIN_SIGN_AREA):
+    signs = []
+    contours, hierarchy = cv2.findContours(blue_mask, cv2.RETR_CCOMP, cv2.CHAIN_APPROX_SIMPLE)
+    if hierarchy is None:
+        return signs
+
+    for i, contour in enumerate(contours):
+        if hierarchy[0][i][3] != -1:        # 구멍은 건너뜀
+            continue
+
+        area = cv2.contourArea(contour)
+        perimeter = cv2.arcLength(contour, closed=True)
+        if area < min_area or 4 * np.pi * area / perimeter ** 2 < MIN_SIGN_CIRCULARITY:
+            continue
+
+        holes = [c for c, node in zip(contours, hierarchy[0]) if node[3] == i]
+        direction = _arrow_direction(holes, area)
+        if direction is not None:
+            signs.append({"direction": direction, "bbox": cv2.boundingRect(contour)})
+
+    return signs

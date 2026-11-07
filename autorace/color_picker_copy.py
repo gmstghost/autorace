@@ -85,9 +85,9 @@ class ColorPickerUI:
     def __init__(self, root):
         self.root = root
         self.root.title("Color Picker Settings")
-        self.root.geometry("300x350")
+        self.root.geometry("300x390")
         
-        self.colors = ['red', 'yellow', 'green', 'white']
+        self.colors = ['red', 'yellow', 'green', 'white', 'blue']
         self.current_color = tk.StringVar(value='red')
         self.current_color.trace('w', self.on_color_change)
         
@@ -95,7 +95,8 @@ class ColorPickerUI:
             'white': {'min': [0,0,0], 'max': [0,0,0], 'set': False},
             'yellow': {'min': [0,0,0], 'max': [0,0,0], 'set': False},
             'red': {'min': [0,0,0], 'max': [0,0,0], 'set': False},
-            'green': {'min': [0,0,0], 'max': [0,0,0], 'set': False}
+            'green': {'min': [0,0,0], 'max': [0,0,0], 'set': False},
+            'blue': {'min': [0,0,0], 'max': [0,0,0], 'set': False}
         }
         
         self.load_params()
@@ -144,6 +145,11 @@ class ColorPickerUI:
                     self.color_data['green']['max'] = namespace['MAX_GRE_HSV'].tolist()
                     self.color_data['green']['set'] = True
                     
+                if 'MIN_BLU_SIGN' in namespace:
+                    self.color_data['blue']['min'] = namespace['MIN_BLU_SIGN'].tolist()
+                    self.color_data['blue']['max'] = namespace['MAX_BLU_SIGN'].tolist()
+                    self.color_data['blue']['set'] = True
+                    
                 print(f"Loaded existing parameters from {PARAM_FILE}")
             except Exception as e:
                 print(f"Failed to load {PARAM_FILE}: {e}")
@@ -169,6 +175,11 @@ MAX_RED_HSV = np.array({self.color_data['red']['max']})
 
 MIN_GRE_HSV = np.array({self.color_data['green']['min']})
 MAX_GRE_HSV = np.array({self.color_data['green']['max']})
+
+# =============  intersection sign  =============
+
+MIN_BLU_SIGN = np.array({self.color_data['blue']['min']})
+MAX_BLU_SIGN = np.array({self.color_data['blue']['max']})
 """
         with open(PARAM_FILE, 'w') as f:
             f.write(py_content)
