@@ -109,14 +109,14 @@ def lane_detect(yellow_mask, white_mask, cur_pos, lane_width=300, direction=None
 
 # 좌/우회전 화살표는 꼬리가 아래로 뻗어 있고 머리는 꼬리 반대쪽을 향한다.
 # 화살표 아래쪽 1/4(꼬리)의 좌우 위치로 방향을 판단한다.
-def _arrow_direction(holes, sign_area):
+def _read_arrow(holes, sign_area):
     if not holes:
-        return None
+        return {"reason": "no hole"}
 
     arrow = max(holes, key=cv2.contourArea)
     ratio = cv2.contourArea(arrow) / sign_area
     if not MIN_ARROW_RATIO <= ratio <= MAX_ARROW_RATIO:
-        return None
+        return {"arrow": arrow, "ratio": ratio, "reason": "bad hole size"}
 
     x, y, w, h = cv2.boundingRect(arrow)
     filled = np.zeros((h, w), dtype=np.uint8)
@@ -125,18 +125,21 @@ def _arrow_direction(holes, sign_area):
     tail_columns = np.nonzero(filled[-max(1, h // 4):])[1]
     tail_offset = (tail_columns.mean() - (w - 1) / 2) / w
 
+    result = {"arrow": arrow, "ratio": ratio, "tail_offset": tail_offset}
     if abs(tail_offset) < MIN_TAIL_OFFSET:
-        return None
-    return 'left' if tail_offset > 0 else 'right'
+        result["reason"] = "tail centered"
+    else:
+        result["direction"] = 'left' if tail_offset > 0 else 'right'
+    return result
 
 
-# 파란 원 안의 구멍을 화살표로 보고 방향을 읽는다. 화살표가 없는 파란 물체는 제외된다.
+# 파란 물체마다 판단에 쓰인 값과 거부 사유를 돌려준다.
 # RETR_CCOMP는 얇은 바깥 테두리 안에 있는 파란 원도 최상위로 찾아준다.
-def detect_arrow_signs(blue_mask, min_area=MIN_SIGN_AREA):
-    signs = []
+def inspect_blue_objects(blue_mask, min_area=MIN_SIGN_AREA):
+    objects = []
     contours, hierarchy = cv2.findContours(blue_mask, cv2.RETR_CCOMP, cv2.CHAIN_APPROX_SIMPLE)
     if hierarchy is None:
-        return signs
+        return objects
 
     for i, contour in enumerate(contours):
         if hierarchy[0][i][3] != -1:        # 구멍은 건너뜀
@@ -144,12 +147,26 @@ def detect_arrow_signs(blue_mask, min_area=MIN_SIGN_AREA):
 
         area = cv2.contourArea(contour)
         perimeter = cv2.arcLength(contour, closed=True)
-        if area < min_area or 4 * np.pi * area / perimeter ** 2 < MIN_SIGN_CIRCULARITY:
-            continue
+        circularity = 4 * np.pi * area / perimeter ** 2 if perimeter > 0 else 0.0
+        obj = {
+            "contour": contour, "bbox": cv2.boundingRect(contour), "area": area, "circularity": circularity,
+            "arrow": None, "ratio": None, "tail_offset": None, "direction": None, "reason": None,
+        }
 
-        holes = [c for c, node in zip(contours, hierarchy[0]) if node[3] == i]
-        direction = _arrow_direction(holes, area)
-        if direction is not None:
-            signs.append({"direction": direction, "bbox": cv2.boundingRect(contour)})
+        if area < min_area:
+            obj["reason"] = "too small"
+        elif circularity < MIN_SIGN_CIRCULARITY:
+            obj["reason"] = "not round"
+        else:
+            holes = [c for c, node in zip(contours, hierarchy[0]) if node[3] == i]
+            obj.update(_read_arrow(holes, area))
 
-    return signs
+        objects.append(obj)
+
+    return objects
+
+
+# 파란 원 안의 구멍을 화살표로 보고 방향을 읽는다. 화살표가 없는 파란 물체는 제외된다.
+def detect_arrow_signs(blue_mask, min_area=MIN_SIGN_AREA):
+    return [{"direction": obj["direction"], "bbox": obj["bbox"]}
+            for obj in inspect_blue_objects(blue_mask, min_area) if obj["direction"] is not None]
