@@ -1,4 +1,4 @@
-# ros2 run autorace intersection_debug
+# GDK_BACKEND=x11 /usr/bin/python3 /home/jibak/turtlebot3_ws/src/autorace/autorace/intersection_debug.py
 # 표지판 판독을 실시간으로 확인하는 도구. 카메라만 구독하고 아무것도 발행하지 않아 주행에 영향이 없다.
 # 키: q 종료 / r 통계 초기화 / s 현재 원본 프레임 저장
 import time
