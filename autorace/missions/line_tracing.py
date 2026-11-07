@@ -104,20 +104,17 @@ class Line_tracing(LifecycleNode):
 
         src = self.cv_bridge.compressed_imgmsg_to_cv2(img, "bgr8")
         h, w = src.shape[:2]
-        roi_w = int(w//5)  
         roi_h = int(h*4/7) 
 
-        roi = src[roi_h:, roi_w:]
+        roi = src[roi_h:, :]
 
         # 이미지 필터링 및 HSV 이진화
         dst = cv2.GaussianBlur(roi, (5, 5), 0)
         hsv = cv2.cvtColor(dst, cv2.COLOR_BGR2HSV)
         thresh, yellow, white = self.make_mask(hsv)
 
-        cur_pos = (w / 2 - roi_w, roi.shape[0])
-        lanes = dr.lane_detect_yw(yellow, white, cur_pos, lane_width=300)
-
-        lanes = dr.lane_detect(thresh, cam_w=w, cam_h=roi.shape[0], line_num=2, lane_width=300)
+        cur_pos = (w / 2 - w, roi.shape[0])
+        lanes = dr.lane_detect(yellow, white, cur_pos, lane_width=300)
 
         # Lane tracing
         if lanes is not None and "theta" in lanes:
