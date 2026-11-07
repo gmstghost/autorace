@@ -113,7 +113,7 @@ class Line_tracing(LifecycleNode):
         hsv = cv2.cvtColor(dst, cv2.COLOR_BGR2HSV)
         thresh, yellow, white = self.make_mask(hsv)
 
-        cur_pos = (w / 2 - w, roi.shape[0])
+        cur_pos = (w / 2, roi.shape[0])
         lanes = dr.lane_detect(yellow, white, cur_pos, lane_width=300)
 
         # Lane tracing
