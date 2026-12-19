@@ -116,32 +116,35 @@ class TrafficLight(LifecycleNode):
         thresh, mask_red, mask_green = self.hsv_mask(hsv)
         masks = {'red': mask_red, 'green': mask_green}
         detected_color = None
-        
+        best_area = 0
+
         for color, text_color, mask_pub in (
             ('red',   (255, 255, 255), self.pub_mask_red),
             ('green', (255, 255, 255), self.pub_mask_green),
         ):
             mask = masks[color]
-            
+
             if mask_pub is not None:
                 mask_pub.publish(self.bridge.cv2_to_compressed_imgmsg(mask, 'jpg'))
 
-            blurred = cv2.GaussianBlur(mask, (5, 5), 0)
-            circle = self.find_circle(blurred)
-            
-            if circle is not None:
-                self.get_logger().info(f'{color} detected')
-                x, y, r = circle
-                
+            result = self.find_area(mask)
+
+            if result is not None:
+                area, (x, y, w, h) = result
+                self.get_logger().info(f'{color} detected (area={area:.0f})')
+
                 padding = 5
-                top_left = (x - r - padding, y - r - padding)
-                bottom_right = (x + r + padding, y + r + padding)
-                
+                top_left = (x - padding, y - padding)
+                bottom_right = (x + w + padding, y + h + padding)
+
                 cv2.rectangle(src, top_left, bottom_right, text_color, 2)
                 text_pos = (top_left[0], top_left[1] - 5)
                 cv2.putText(src, color.upper(), text_pos, cv2.FONT_HERSHEY_DUPLEX, 0.5, text_color, 1)
-                
-                detected_color = color
+
+                # 두 색이 동시에 잡히면 넓이가 더 큰 쪽을 신호로 판단
+                if area > best_area:
+                    best_area = area
+                    detected_color = color
 
         self.pub_result.publish(self.bridge.cv2_to_compressed_imgmsg(src, 'jpg'))
 
@@ -172,32 +175,26 @@ class TrafficLight(LifecycleNode):
         msg.data = 'traffic_light'
         self.pub_mission_state.publish(msg)
 
-    def find_circle(self, mask):
-        params = cv2.SimpleBlobDetector_Params()
-        params.minThreshold = 0
-        params.maxThreshold = 255
-        params.filterByColor = True
-        params.blobColor = 255              # 흰색 blob 검출 (마스크 반전 불필요)
-        params.filterByArea = True
-        params.minArea = 100
-        params.maxArea = 50000
-        params.filterByCircularity = True
-        params.minCircularity = 0.5
-        params.filterByConvexity = True
-        params.minConvexity = 0.7
+    # 화면 가운데 1/3 영역에서 가장 큰 색 영역을 찾고, 넓이가 임계값 범위 안이면 (넓이, 바운딩박스) 반환
+    def find_area(self, mask):
+        min_area = 100
+        max_area = 50000
 
-        detector = cv2.SimpleBlobDetector_create(params)
-        keypoints = detector.detect(mask)
-        height, width = mask.shape[:2]
-        x_min, x_max = 0, width
-        y_min, y_max = height // 3, 2 * height // 3
+        height = mask.shape[0]
+        y_min, y_max = height//3, 2*height//3
+        roi = mask[y_min:y_max, :]
 
-        for kp in keypoints:
-            x, y = int(kp.pt[0]), int(kp.pt[1])
-            radius = int(kp.size / 2)
-            if x_min < x < x_max and y_min < y < y_max:
-                return (x, y, radius)
-        return None
+        contours, _ = cv2.findContours(roi, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+        if not contours:
+            return None
+
+        largest = max(contours, key=cv2.contourArea)
+        area = cv2.contourArea(largest)
+        if not (min_area <= area <= max_area):
+            return None
+
+        x, y, w, h = cv2.boundingRect(largest)
+        return area, (x, y + y_min, w, h)
 
 
 def main(args=None):
