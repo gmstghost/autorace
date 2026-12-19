@@ -163,6 +163,11 @@ class TrafficLight(LifecycleNode):
     # 초록불이 연속으로 confirm_frames번 감지되면 출발 신호와 미션 완료를 한 번만 보냄
     # RED 재감지시 정지메시지 전송
     def update_signal(self, color):
+        if self.green_confirmed and color == 'green':
+            return
+        elif self.red_stopped and color == 'red':
+            return
+        
         self.green_count = self.green_count + 1 if color == 'green' else 0
         self.red_count = self.red_count + 1 if color == 'red' else 0
 
