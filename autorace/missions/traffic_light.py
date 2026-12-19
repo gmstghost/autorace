@@ -164,8 +164,10 @@ class TrafficLight(LifecycleNode):
     # RED 재감지시 정지메시지 전송
     def update_signal(self, color):
         if self.green_confirmed and color == 'green':
+            self.red_stopped = False
             return
         elif self.red_stopped and color == 'red':
+            self.green_confirmed = False
             return
         
         self.green_count = self.green_count + 1 if color == 'green' else 0
