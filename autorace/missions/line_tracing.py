@@ -144,6 +144,7 @@ class Line_tracing(LifecycleNode):
 
             # 목표점 시각화
             tp = lanes.get("target_point")
+            
             if tp is not None:
                 cv2.circle(roi, tuple(int(v) for v in tp), 5, (0, 0, 255), -1)
 

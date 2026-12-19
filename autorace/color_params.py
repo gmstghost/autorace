@@ -10,8 +10,8 @@ MAX_YEL_LINE = np.array([41, 255, 255])
 
 # =============  traffic light  =============
 
-MIN_RED_HSV = np.array([0, 186, 176])
-MAX_RED_HSV = np.array([179, 255, 230])
+MIN_RED_HSV = np.array([0, 204, 206])
+MAX_RED_HSV = np.array([5, 255, 254])
 
 MIN_GRE_HSV = np.array([47, 90, 190])
 MAX_GRE_HSV = np.array([64, 204, 255])
