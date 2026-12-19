@@ -43,26 +43,20 @@ def _cal_target_point(left_center, right_center, lane_width):
     return None         # no lane
 
 
-# (hull, lookahead point) sorted by x
-def _lanes_by_x(mask):
-    hulls = tr.extract_lane_contours(mask, min_length=50, min_aspect_ratio=2.0)
-    lanes = [(hull, tr.get_lookahead_point(hull)) for hull in hulls]
-    return sorted(lanes, key=lambda lane: lane[1][0])
+# 섬 차선은 보지 않고 바깥 차선 하나만 따라간다 (left: 가장 왼쪽 노랑, right: 가장 오른쪽 흰색).
+# 바깥 차선은 원호라서 가까워지면 minAreaRect가 정사각형에 가까워지므로 종횡비 조건은 끈다.
+FORK_MIN_LENGTH = 100
 
-
-# 갈림길에서는 (카메라 기준 왼쪽부터) 바깥 노랑, 섬 흰색, 섬 노랑, 바깥 흰색이 보인다.
-# 진행할 쪽의 바깥 차선을 먼저 고르고, 그 옆의 섬 차선을 짝으로 고른다.
 def _select_fork_lanes(yellow_mask, white_mask, direction):
-    yellows, whites = _lanes_by_x(yellow_mask), _lanes_by_x(white_mask)
+    mask = yellow_mask if direction == 'left' else white_mask
+    hulls = tr.extract_lane_contours(mask, min_length=FORK_MIN_LENGTH, min_aspect_ratio=1.0)
+    if not hulls:
+        return (None, None), (None, None)
 
+    lanes = [(hull, tr.get_lookahead_point(hull)) for hull in hulls]
     if direction == 'left':
-        left = yellows[0] if yellows else None
-        right = next((w for w in whites if left is None or w[1][0] > left[1][0]), None)
-    else:
-        right = whites[-1] if whites else None
-        left = next((y for y in reversed(yellows) if right is None or y[1][0] < right[1][0]), None)
-
-    return left or (None, None), right or (None, None)
+        return min(lanes, key=lambda lane: lane[1][0]), (None, None)
+    return (None, None), max(lanes, key=lambda lane: lane[1][0])
 
 
 # direction: None이면 일반 주행, 'left'/'right'면 해당 갈림길 차선을 선택
