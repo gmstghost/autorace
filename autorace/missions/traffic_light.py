@@ -24,7 +24,9 @@ class TrafficLight(LifecycleNode):
         self.frame_count = 0
         self.green_count = 0
         self.green_confirmed = False
-
+        self.red_count = 0
+        self.red_stopped = False
+    
         self.sub_image = None
         self.pub_result = None
         self.pub_mask_red = None
@@ -159,21 +161,31 @@ class TrafficLight(LifecycleNode):
             rclpy.shutdown()
 
     # 초록불이 연속으로 confirm_frames번 감지되면 출발 신호와 미션 완료를 한 번만 보냄
+    # RED 재감지시 정지메시지 전송
     def update_signal(self, color):
-        self.green_count = self.green_count + 1 if color == 'green' else 0
-
-        if self.green_confirmed or self.green_count < self.confirm_frames:
+        if self.green_confirmed:
             return
+        
+        self.green_count = self.green_count + 1 if color == 'green' else 0
+        self.red_count = self.red_count + 1 if color == 'red' else 0
 
-        self.green_confirmed = True
-        self.get_logger().info('Green light confirmed')
-        msg = String()
-        msg.data = 'play'
-        self.pub_line_motor.publish(msg)
+        if self.red_count >= self.confirm_frames and not self.red_stopped:
+            self.green_confirmed = True
+            self.get_logger().info('RED DETECTED        STOP')
+            msg = String()
+            msg.data = 'stop'
+            self.pub_line_motor.publish(msg)
 
-        msg = String()
-        msg.data = 'traffic_light'
-        self.pub_mission_state.publish(msg)
+        if self.green_count >= self.confirm_frames:
+            self.green_confirmed = True
+            self.get_logger().info('Green light confirmed')
+            msg = String()
+            msg.data = 'play'
+            self.pub_line_motor.publish(msg)
+
+            msg = String()
+            msg.data = 'traffic_light'
+            self.pub_mission_state.publish(msg)
 
     # 화면 가운데 1/3 영역에서 가장 큰 색 영역을 찾고, 넓이가 임계값 범위 안이면 (넓이, 바운딩박스) 반환
     def find_area(self, mask):
@@ -195,7 +207,7 @@ class TrafficLight(LifecycleNode):
 
         x, y, w, h = cv2.boundingRect(largest)
         return area, (x, y + y_min, w, h)
-
+    
 
 def main(args=None):
     rclpy.init(args=args)

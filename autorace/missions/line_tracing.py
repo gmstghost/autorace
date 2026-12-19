@@ -98,6 +98,9 @@ class Line_tracing(LifecycleNode):
     def line_motor_callback(self, msg):
         if msg.data == 'play':
             self.motor_enabled = True
+        elif msg.data == 'stop':
+            self.motor_enabled = False
+            self.stop()
 
 
     def direction_callback(self, msg):
