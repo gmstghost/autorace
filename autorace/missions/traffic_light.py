@@ -170,7 +170,7 @@ class TrafficLight(LifecycleNode):
         self.red_count = self.red_count + 1 if color == 'red' else 0
 
         if self.red_count >= self.confirm_frames and not self.red_stopped:
-            self.green_confirmed = True
+            self.red_stopped = True
             self.get_logger().info('RED DETECTED        STOP')
             msg = String()
             msg.data = 'stop'
