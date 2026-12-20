@@ -110,7 +110,7 @@ class Line_tracing(LifecycleNode):
     def make_mask(self, hsv):
         yellow = cv2.inRange(hsv, cpr.MIN_YEL_LINE, cpr.MAX_YEL_LINE)
         white = cv2.inRange(hsv, cpr.MIN_WHI_LINE, cpr.MAX_WHI_LINE)
-        k = cv2.getStructuringElement(cv2.MORPH_RECT, (3, 3))
+        k = cv2.getStructuringElement(cv2.MORPH_RECT, (7, 7))
         white = cv2.dilate(white, k)
         return cv2.bitwise_or(yellow, white), yellow, white
 
