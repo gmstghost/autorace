@@ -71,8 +71,12 @@ def lane_detect(yellow_mask, white_mask, cur_pos, lane_width=300, direction=None
         if not yellow_hulls:
             return None
 
-        left_hull = yellow_hulls[0]                         # longest yellow contour
+        left_hull = yellow_hulls[0]                         # longest yellow contour 
         left_center = tr.get_lookahead_point(left_hull)
+
+        # bounding box
+        l_bdbox = cv2.boxPoints(cv2.minAreaRect(left_hull))
+        l_bdbox = np.intp(l_bdbox)  
 
         # white (right)
         right_hull, right_center = None, None
@@ -97,7 +101,8 @@ def lane_detect(yellow_mask, white_mask, cur_pos, lane_width=300, direction=None
         "left_hull": left_hull,
         "right_hull": right_hull,
         "left_center": left_center,
-        "right_center": right_center
+        "right_center": right_center,
+        "left_bounding": l_bdbox
     }
 
 

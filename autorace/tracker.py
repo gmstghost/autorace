@@ -26,8 +26,8 @@ def get_lookahead_point(contour):
 # check contour validity
 def _is_valid(c, min_length, min_aspect_ratio):  
     if cv2.arcLength(c, closed=False) < min_length: return False                
-    w, h = cv2.minAreaRect(c)[1]                                                
-    return min(w, h) > 0 and max(w, h) / min(w, h) >= min_aspect_ratio          
+    w, h = cv2.minAreaRect(c)[1]                                             
+    return min(w, h) > 0 and max(w, h) / min(w, h) >= min_aspect_ratio
 
 
 # find lane contours

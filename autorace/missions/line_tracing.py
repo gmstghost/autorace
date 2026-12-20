@@ -160,6 +160,13 @@ class Line_tracing(LifecycleNode):
             if rc is not None:
                 cv2.circle(roi, tuple(int(v) for v in rc), 4, (255, 255, 255), -1)
 
+            # 좌측차선 바운딩박스 시각화
+            lbx = lanes.get("left_bounding")
+            if lbx is not None:
+                pass
+
+            self.get_logger().info(f'left bounding {lbx}', throttle_duration_sec=0.5)
+
             self.get_logger().info(
                 f'theta={theta:.1f}  angular.z={-self.kp * theta:.3f}',
                 throttle_duration_sec=0.5)
