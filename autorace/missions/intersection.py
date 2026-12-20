@@ -18,7 +18,7 @@ class Intersection(LifecycleNode):
     def __init__(self):
         super().__init__('intersection')
         self.declare_parameter('confirm_frames', 5)     # 방향 확정에 필요한 연속 프레임 수
-        self.declare_parameter('hold_sec', 30.0)        # 방향 확정 후 갈림길 통과까지 방향을 유지할 시간
+        self.declare_parameter('hold_sec', 2.0)        # 방향 확정 후 갈림길 통과까지 방향을 유지할 시간
         self.declare_parameter('min_sign_area', dr.MIN_SIGN_AREA)
         self.declare_parameter('image_topic', '/csi_camera_1/compressed')
         self.declare_parameter('debug_view', True)
