@@ -63,29 +63,31 @@ def _select_fork_lanes(yellow_mask, white_mask, direction):
 def lane_detect(yellow_mask, white_mask, cur_pos, lane_width=300, direction=None):
     if direction in ('left', 'right'):
         (left_hull, left_center), (right_hull, right_center) = _select_fork_lanes(yellow_mask, white_mask, direction)
-        
-        if left_center is None and right_center is None:
-            return None
     else:
         # yellow (left)
         yellow_hulls = tr.extract_lane_contours(yellow_mask, min_length=50, min_aspect_ratio=2.0)
         if not yellow_hulls:
-            return None
-
-        left_hull = yellow_hulls[0]                         # longest yellow contour 
-        left_center = tr.get_lookahead_point(left_hull)
+            left_hull, left_center = None, None
+        else:
+            left_hull = yellow_hulls[0]                         # longest yellow contour 
+            left_center = tr.get_lookahead_point(left_hull)
 
         # white (right)
         right_hull, right_center = None, None
+
+        ref_x = left_center[0] if left_center is not None else cur_pos[0]
         for hull in tr.extract_lane_contours(white_mask, min_length=50, min_aspect_ratio=2.0):
             center = tr.get_lookahead_point(hull)
-            if center[0] > left_center[0]:
+            if center[0] > ref_x:
                 right_hull, right_center = hull, center
                 break
 
+    if left_center is None and right_center is None:
+        return None
+
     target_pt = _cal_target_point(left_center, right_center, lane_width)
     theta = _get_theta(cur_pos, target_pt)
-
+    
     if left_center is not None and right_center is not None:
         mode = "both"
     else:
