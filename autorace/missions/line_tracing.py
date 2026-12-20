@@ -134,6 +134,13 @@ class Line_tracing(LifecycleNode):
         cur_pos = (w / 2, roi.shape[0])
         lanes = dr.lane_detect(yellow, white, cur_pos, lane_width=300, direction=self.direction)
 
+        # lane width check
+        if lanes is not None:
+            lc, rc = lanes.get("left_center"), lanes.get("right_center")
+            if lanes["mode"] == "both":
+                # height: reliability num
+                self.get_logger().info(f'LANE Width: {rc[0]-lc[0]}    height: {abs(lc[1]-rc[1])}', throttle_duration_sec=0.5)
+
         # Lane tracing
         if not self.motor_enabled:
             self.stop()
