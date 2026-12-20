@@ -7,9 +7,11 @@ from sensor_msgs.msg import CompressedImage                     # type: ignore
 from cv_bridge import CvBridge                                  # type: ignore
 
 import cv2
+import time
 
 from autorace import detector as dr
 from autorace import color_params as cpr
+from autorace import debug_view as view
 
 
 class Intersection(LifecycleNode):
@@ -19,6 +21,7 @@ class Intersection(LifecycleNode):
         self.declare_parameter('hold_sec', 30.0)        # 방향 확정 후 갈림길 통과까지 방향을 유지할 시간
         self.declare_parameter('min_sign_area', dr.MIN_SIGN_AREA)
         self.declare_parameter('image_topic', '/csi_camera_1/compressed')
+        self.declare_parameter('debug_view', True)
 
         self.bridge = CvBridge()
         self.is_active = False
@@ -26,8 +29,11 @@ class Intersection(LifecycleNode):
         self.candidate_count = 0
         self.direction = None
         self.hold_timer = None
+        self.hold_start = None
+        self.paused = False     # 빨간불(stop) 동안 검출 중지
 
         self.sub_image = None
+        self.sub_line_motor = None
         self.pub_result = None
         self.pub_mission_state = None
         self.pub_direction = None
@@ -43,11 +49,17 @@ class Intersection(LifecycleNode):
         self.min_sign_area = self.get_parameter('min_sign_area').value
         image_topic = self.get_parameter('image_topic').value
 
+        self.debug_view = self.get_parameter('debug_view').value
+        self.win = 'intersection'
+        self.view_mode = 1      # 1: main, 2: tile
+        self.last_t = None
+
         self.pub_result = self.create_lifecycle_publisher(CompressedImage, '/detect/image_output/compressed', 1)
         self.pub_mission_state = self.create_lifecycle_publisher(String, '/mission_state', 10)
         self.pub_direction = self.create_lifecycle_publisher(String, '/direction', 10)
 
         self.sub_image = self.create_subscription(CompressedImage, image_topic, self.image_callback, qos_profile_sensor_data)
+        self.sub_line_motor = self.create_subscription(String, '/line_motor_state', self.line_motor_callback, 10)
 
         self.get_logger().info('Configuring Complete')
         return TransitionCallbackReturn.SUCCESS
@@ -59,7 +71,13 @@ class Intersection(LifecycleNode):
         self.candidate = None
         self.candidate_count = 0
         self.direction = None
+        self.paused = False
         self.is_active = True
+
+        if self.debug_view:
+            cv2.namedWindow(self.win, cv2.WINDOW_AUTOSIZE)
+            cv2.moveWindow(self.win, 660, 0)    # line_tracing 창 옆
+
         self.get_logger().info('Activating Complete')
         return super().on_activate(state)
 
@@ -77,9 +95,11 @@ class Intersection(LifecycleNode):
     # Inactive -> Unconfigured
     def on_cleanup(self, state: State):
         self.get_logger().info('CleanUp...')
-        if self.sub_image is not None:
-            self.destroy_subscription(self.sub_image)
-            self.sub_image = None
+        for attr in ('sub_image', 'sub_line_motor'):
+            sub = getattr(self, attr)
+            if sub is not None:
+                self.destroy_subscription(sub)
+                setattr(self, attr, None)
 
         for attr in ('pub_result', 'pub_mission_state', 'pub_direction'):
             pub = getattr(self, attr)
@@ -94,6 +114,7 @@ class Intersection(LifecycleNode):
     def on_shutdown(self, state: State):
         self.get_logger().info('Shutting down...')
         self.is_active = False
+        cv2.destroyAllWindows()
         return super().on_shutdown(state)
 
 
@@ -103,45 +124,95 @@ class Intersection(LifecycleNode):
 
         src = self.bridge.compressed_imgmsg_to_cv2(img, "bgr8")
 
-        if self.direction is None:
-            self.detect_sign(src)
-        self.draw_status(src)
+        # 1) 판단 + 방향 발행 (시각화보다 먼저) / 방향 확정 후나 빨간불 정지 중에는 검출 생략
+        blue, signs = None, []
+        if self.direction is None and not self.paused:
+            blue, signs = self.detect_sign(src)
+            # 서로 다른 방향이 동시에 보이면 어느 쪽인지 알 수 없으므로 판단하지 않음
+            directions = {sign['direction'] for sign in signs}
+            self.update_direction(directions.pop() if len(directions) == 1 else None)
 
-        self.pub_result.publish(self.bridge.cv2_to_compressed_imgmsg(src, 'jpg'))
+        # 2) 시각화: 창이 켜져 있거나 결과 토픽 구독자가 있을 때만
+        need_topic = self.pub_result.get_subscription_count() > 0
+        if self.debug_view or need_topic:
+            self.show_debug(src, blue, signs, need_topic)
 
-        cv2.imshow('intersection_cam', src)
+    # 빨간불(stop)이면 확정된 방향을 풀고 검출을 멈춤, 다시 play를 받으면 처음부터 검출
+    def line_motor_callback(self, msg):
+        if not self.is_active:
+            return
 
-        if cv2.waitKey(1) & 0xFF == ord('q'):
-            cv2.destroyAllWindows()
-            rclpy.shutdown()
+        if msg.data == 'stop':
+            self.release_direction()        # 유지 중인 방향이 있으면 straight 발행
+            self.direction = None
+            self.candidate = None
+            self.candidate_count = 0
+            self.paused = True
+            self.get_logger().info('Red light: direction reset, detection paused')
+        elif msg.data == 'play' and self.paused:
+            self.paused = False
+            self.get_logger().info('Green light: detection restarted')
 
     def detect_sign(self, src):
         dst = cv2.GaussianBlur(src, (5, 5), 0)
         hsv = cv2.cvtColor(dst, cv2.COLOR_BGR2HSV)
         blue = cv2.inRange(hsv, cpr.MIN_BLU_SIGN, cpr.MAX_BLU_SIGN)
+        return blue, dr.detect_arrow_signs(blue, self.min_sign_area)
 
-        signs = dr.detect_arrow_signs(blue, self.min_sign_area)
+    def show_debug(self, src, blue, signs, need_topic):
+        # 마스크 오버레이 (실제 표지판 파랑과 대비되는 노랑) / 방향 확정 후에는 마스크 없음
+        if blue is not None:
+            view.overlay_masks(src, [(blue, view.YELLOW)])
 
+        # 표지판 박스: 현재 후보 방향과 같으면 초록, 다르면 흰색
         for sign in signs:
             x, y, w, h = sign['bbox']
-            cv2.rectangle(src, (x, y), (x + w, y + h), (255, 255, 255), 2)
-            cv2.putText(src, sign['direction'].upper(), (x, y - 5), cv2.FONT_HERSHEY_DUPLEX, 0.5, (255, 255, 255), 1)
+            c = view.GREEN if sign['direction'] == self.candidate else view.WHITE
+            cv2.rectangle(src, (x, y), (x + w, y + h), c, 2)
+            cv2.putText(src, sign['direction'].upper(), (x, y - 5), view.FONT, 0.5, c, 1, cv2.LINE_AA)
 
-        # 서로 다른 방향이 동시에 보이면 어느 쪽인지 알 수 없으므로 판단하지 않음
-        directions = {sign['direction'] for sign in signs}
-        self.update_direction(directions.pop() if len(directions) == 1 else None)
-
-    # 카메라 화면 왼쪽 위에 현재 판단 상태를 표시
-    def draw_status(self, src):
-        if self.direction is not None:
-            text, color = f'GO {self.direction.upper()}', (0, 255, 0)
+        # HUD
+        now = time.perf_counter()
+        fps = 1.0 / (now - self.last_t) if self.last_t else 0.0
+        self.last_t = now
+        if self.paused:
+            state, sc = 'PAUSED', view.RED
+        elif self.direction is not None:
+            state, sc = f'GO {self.direction.upper()}', view.GREEN
         elif self.candidate is not None:
-            text, color = f'{self.candidate.upper()} {self.candidate_count}/{self.confirm_frames}', (0, 255, 255)
+            state, sc = f'{self.candidate.upper()} {self.candidate_count}/{self.confirm_frames}', view.YELLOW
         else:
-            text, color = 'SEARCHING', (255, 255, 255)
+            state, sc = 'SEARCHING', view.WHITE
+        if self.hold_start is not None:
+            hold = f'{max(0.0, self.hold_sec - (time.monotonic() - self.hold_start)):.1f}s'
+        else:
+            hold = '-'
+        view.draw_hud(src, [
+            (f'STATE {state}', sc),
+            (f'SIGNS {len(signs)}', view.WHITE),
+            (f'HOLD  {hold}', view.WHITE),
+            (f'FPS   {fps:.0f}', view.WHITE),
+        ])
 
-        cv2.putText(src, text, (10, 30), cv2.FONT_HERSHEY_DUPLEX, 0.8, (0, 0, 0), 4)
-        cv2.putText(src, text, (10, 30), cv2.FONT_HERSHEY_DUPLEX, 0.8, color, 2)
+        if need_topic:
+            self.pub_result.publish(self.bridge.cv2_to_compressed_imgmsg(src, 'jpg'))
+
+        if not self.debug_view:
+            return
+
+        # view_mode (방향 확정 후에는 마스크가 없으므로 메인만)
+        if self.view_mode == 2 and blue is not None:
+            frame = view.tile([src, blue], ['main', 'blue'])
+        else:
+            frame = src
+        cv2.imshow(self.win, frame)
+
+        key = cv2.waitKey(1) & 0xFF
+        if key in (ord('1'), ord('2')):
+            self.view_mode = key - ord('0')
+        elif key == ord('q'):
+            cv2.destroyAllWindows()
+            rclpy.shutdown()
 
     # 같은 방향이 연속으로 confirm_frames번 감지되면 방향을 한 번만 확정
     def update_direction(self, direction):
@@ -160,6 +231,7 @@ class Intersection(LifecycleNode):
         self.get_logger().info(f'Direction confirmed: {direction}')
         self.publish_direction(direction)
         self.hold_timer = self.create_timer(self.hold_sec, self.finish)
+        self.hold_start = time.monotonic()
 
     # 갈림길을 통과할 시간이 지나면 일반 주행으로 되돌리고 미션 완료를 보냄
     def finish(self):
@@ -174,6 +246,7 @@ class Intersection(LifecycleNode):
             return
         self.destroy_timer(self.hold_timer)
         self.hold_timer = None
+        self.hold_start = None
         self.publish_direction('straight')
 
     def publish_direction(self, direction):
