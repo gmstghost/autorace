@@ -7,8 +7,10 @@ from sensor_msgs.msg import CompressedImage                     # type: ignore
 from cv_bridge import CvBridge                                  # type: ignore
 
 import cv2
+import time
 
 from autorace import color_params as cpr
+from autorace import debug_view as view
 
 
 class TrafficLight(LifecycleNode):
@@ -18,6 +20,7 @@ class TrafficLight(LifecycleNode):
         self.declare_parameter('frame_skip', 3)
         self.declare_parameter('confirm_frames', 5)     # 초록불 확정에 필요한 연속 프레임 수
         self.declare_parameter('image_topic', '/csi_camera_1/compressed')
+        self.declare_parameter('debug_view', True)
 
         self.bridge = CvBridge()
         self.is_active = False
@@ -46,6 +49,11 @@ class TrafficLight(LifecycleNode):
         image_topic = self.get_parameter('image_topic').value
         self.frame_count = 0
 
+        self.debug_view = self.get_parameter('debug_view').value
+        self.win = 'traffic_light'
+        self.view_mode = 1      # 1: main, 2: tile
+        self.last_t = None
+
         self.pub_result = self.create_lifecycle_publisher(CompressedImage, '/detect/image_output/compressed', 1)
         self.pub_mission_state = self.create_lifecycle_publisher(String, '/mission_state', 10)
         self.pub_line_motor = self.create_lifecycle_publisher(String, '/line_motor_state', 10)
@@ -65,7 +73,14 @@ class TrafficLight(LifecycleNode):
         self.get_logger().info('Activating...')
         self.green_count = 0
         self.green_confirmed = False
+        self.red_count = 0
+        self.red_stopped = False
         self.is_active = True
+
+        if self.debug_view:
+            cv2.namedWindow(self.win, cv2.WINDOW_AUTOSIZE)
+            cv2.moveWindow(self.win, 660, 0)    # line_tracing 창 옆
+
         self.get_logger().info('Activating Complete')
         return super().on_activate(state)
 
@@ -99,6 +114,7 @@ class TrafficLight(LifecycleNode):
     def on_shutdown(self, state: State):
         self.get_logger().info('Shutting down...')
         self.is_active = False
+        cv2.destroyAllWindows()
         return super().on_shutdown(state)
 
 
@@ -116,47 +132,85 @@ class TrafficLight(LifecycleNode):
         dst = cv2.GaussianBlur(src, (5, 5), 10)
         hsv = cv2.cvtColor(dst, cv2.COLOR_BGR2HSV)
         thresh, mask_red, mask_green = self.hsv_mask(hsv)
-        masks = {'red': mask_red, 'green': mask_green}
-        detected_color = None
-        best_area = 0
 
-        for color, text_color, mask_pub in (
-            ('red',   (255, 255, 255), self.pub_mask_red),
-            ('green', (255, 255, 255), self.pub_mask_green),
-        ):
-            mask = masks[color]
-
-            if mask_pub is not None:
-                mask_pub.publish(self.bridge.cv2_to_compressed_imgmsg(mask, 'jpg'))
-
+        # 1) 판단: 그리기 없이 영역만 찾기
+        detections = {}
+        for color, mask in (('red', mask_red), ('green', mask_green)):
             result = self.find_area(mask)
-
             if result is not None:
-                area, (x, y, w, h) = result
-                self.get_logger().info(f'{color} detected (area={area:.0f})')
+                detections[color] = result      # (area, (x, y, w, h))
 
-                padding = 5
-                top_left = (x - padding, y - padding)
-                bottom_right = (x + w + padding, y + h + padding)
+        # 두 색이 동시에 잡히면 넓이가 더 큰 쪽을 신호로 판단
+        detected_color = max(detections, key=lambda c: detections[c][0]) if detections else None
 
-                cv2.rectangle(src, top_left, bottom_right, text_color, 2)
-                text_pos = (top_left[0], top_left[1] - 5)
-                cv2.putText(src, color.upper(), text_pos, cv2.FONT_HERSHEY_DUPLEX, 0.5, text_color, 1)
-
-                # 두 색이 동시에 잡히면 넓이가 더 큰 쪽을 신호로 판단
-                if area > best_area:
-                    best_area = area
-                    detected_color = color
-
-        self.pub_result.publish(self.bridge.cv2_to_compressed_imgmsg(src, 'jpg'))
-
+        # 2) 신호 발행 (시각화보다 먼저)
         self.update_signal(detected_color)
 
-        cv2.imshow('cam', src)
-        cv2.imshow('red', mask_red)
-        cv2.imshow('green', mask_green)
+        # 3) 캘리브레이션 마스크 토픽: 구독자가 있을 때만 인코딩
+        for mask, pub in ((mask_red, self.pub_mask_red), (mask_green, self.pub_mask_green)):
+            if pub is not None and pub.get_subscription_count() > 0:
+                pub.publish(self.bridge.cv2_to_compressed_imgmsg(mask, 'jpg'))
 
-        if cv2.waitKey(1) & 0xFF == ord('q'):
+        # 4) 시각화: 창이 켜져 있거나 결과 토픽 구독자가 있을 때만
+        need_topic = self.pub_result.get_subscription_count() > 0
+        if self.debug_view or need_topic:
+            self.show_debug(src, mask_red, mask_green, detections, detected_color, need_topic)
+
+
+    def show_debug(self, src, mask_red, mask_green, detections, detected_color, need_topic):
+        h, w = src.shape[:2]
+
+        # 마스크 오버레이 (실제 신호색과 다른 색)
+        view.overlay_masks(src, [(mask_red, view.CYAN), (mask_green, view.MAGENTA)])
+
+        # find_area 탐색 구간 (가운데 1/3)
+        cv2.line(src, (0, h // 3), (w, h // 3), view.YELLOW, 1)
+        cv2.line(src, (0, 2 * h // 3), (w, 2 * h // 3), view.YELLOW, 1)
+
+        # 검출 박스: 실제 신호 색, 최종 판단된 쪽은 두껍게
+        for color, (area, (x, y, bw, bh)) in detections.items():
+            c = view.RED if color == 'red' else view.GREEN
+            t = 3 if color == detected_color else 1
+            p = 5
+            cv2.rectangle(src, (x - p, y - p), (x + bw + p, y + bh + p), c, t)
+            cv2.putText(src, f'{color.upper()} {area:.0f}', (x - p, y - p - 5),
+                        view.FONT, 0.5, c, 1, cv2.LINE_AA)
+
+        # HUD
+        now = time.perf_counter()
+        fps = 1.0 / (now - self.last_t) if self.last_t else 0.0
+        self.last_t = now
+        if self.green_confirmed:
+            state, sc = 'GO', view.GREEN
+        elif self.red_stopped:
+            state, sc = 'STOP', view.RED
+        else:
+            state, sc = 'WAIT', view.WHITE
+        view.draw_hud(src, [
+            (f'STATE  {state}', sc),
+            (f'SIGNAL {detected_color or "-"}', view.WHITE),
+            (f'GREEN  {self.green_count}/{self.confirm_frames}', view.GREEN),
+            (f'RED    {self.red_count}/{self.confirm_frames}', view.RED),
+            (f'FPS    {fps:.0f}', view.WHITE),
+        ])
+
+        if need_topic:
+            self.pub_result.publish(self.bridge.cv2_to_compressed_imgmsg(src, 'jpg'))
+
+        if not self.debug_view:
+            return
+
+        # view_mode
+        if self.view_mode == 2:
+            frame = view.tile([src, mask_red, mask_green], ['main', 'red', 'green'], cols=3)
+        else:
+            frame = src
+        cv2.imshow(self.win, frame)
+
+        key = cv2.waitKey(1) & 0xFF
+        if key in (ord('1'), ord('2')):
+            self.view_mode = key - ord('0')
+        elif key == ord('q'):
             cv2.destroyAllWindows()
             rclpy.shutdown()
 

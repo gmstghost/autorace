@@ -2,16 +2,21 @@ import cv2
 import numpy as np
 
 FONT = cv2.FONT_HERSHEY_SIMPLEX
-YEL_TINT = np.array((255, 0, 255), np.float32)   # magenta
-WHI_TINT = np.array((0, 255, 0), np.float32)     # green
+# BGR
+WHITE   = (255, 255, 255)
+RED     = (0, 0, 255)
+GREEN   = (0, 255, 0)
+YELLOW  = (0, 255, 255)
+CYAN    = (255, 255, 0)
+MAGENTA = (255, 0, 255)
 
 
-def overlay_masks(img, yellow, white, alpha=0.5):
-    """마스크 픽셀에만 틴트 (in-place, 복사 없음)"""
-    for mask, tint in ((yellow, YEL_TINT), (white, WHI_TINT)):
+def overlay_masks(img, pairs, alpha=0.5):
+    """pairs: [(mask, bgr), ...]  마스크 픽셀에만 틴트 (in-place, 복사 없음)"""
+    for mask, color in pairs:
         m = mask > 0
         if m.any():
-            img[m] = (img[m] * (1 - alpha) + tint * alpha).astype(np.uint8)
+            img[m] = (img[m] * (1 - alpha) + np.array(color, np.float32) * alpha).astype(np.uint8)
     return img
 
 

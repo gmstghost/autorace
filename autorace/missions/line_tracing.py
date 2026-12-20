@@ -75,11 +75,12 @@ class Line_tracing(LifecycleNode):
         self.get_logger().info('Deactivating...')
         self.activate = False
 
-        self.mission_state_publisher.on_activate(state)
-        self.direction_publisher.on_activate(state)
-        self.cmd_vel_publisher.on_activate(state)
+        self.stop()     # 퍼블리셔 비활성화 전에 정지 명령 발행
 
-        self.stop()
+        self.mission_state_publisher.on_deactivate(state)
+        self.direction_publisher.on_deactivate(state)
+        self.cmd_vel_publisher.on_deactivate(state)
+
         cv2.destroyAllWindows()
         self.get_logger().info('Deactivating Complete')
         return super().on_deactivate(state)
@@ -173,18 +174,18 @@ class Line_tracing(LifecycleNode):
         theta = lanes.get("theta")
 
         # mask on roi
-        view.overlay_masks(roi, yellow, white)
-        if tp is not None: view.draw_marker(roi, tp, (0, 0, 255), 5)
-        if lc is not None: view.draw_marker(roi, lc, (0, 255, 255))
-        if rc is not None: view.draw_marker(roi, rc, (255, 255, 255))
+        view.overlay_masks(roi, [(yellow, view.MAGENTA), (white, view.GREEN)])
+        if tp is not None: view.draw_marker(roi, tp, view.RED, 5)
+        if lc is not None: view.draw_marker(roi, lc, view.YELLOW)
+        if rc is not None: view.draw_marker(roi, rc, view.WHITE)
         cv2.line(src, (0, roi_h), (w, roi_h), (255, 0, 0), 1)
-        cv2.line(src, (w // 2, roi_h), (w // 2, h), (255, 255, 0), 1)
+        cv2.line(src, (w // 2, roi_h), (w // 2, h), view.CYAN, 1)
 
         # HUD
         now = time.perf_counter()
         fps = 1.0 / (now - self.last_t) if self.last_t else 0.0
         self.last_t = now
-        WHITE, GREEN, RED = (255, 255, 255), (0, 255, 0), (0, 0, 255)
+        WHITE, GREEN, RED = view.WHITE, view.GREEN, view.RED
         width = f'{rc[0] - lc[0]:.0f}' if lc is not None and rc is not None else '-'
         view.draw_hud(src, [
             (f'MOTOR {"PLAY" if self.motor_enabled else "STOP"}', GREEN if self.motor_enabled else RED),
