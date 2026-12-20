@@ -63,10 +63,6 @@ def _select_fork_lanes(yellow_mask, white_mask, direction):
 def lane_detect(yellow_mask, white_mask, cur_pos, lane_width=300, direction=None):
     if direction in ('left', 'right'):
         (left_hull, left_center), (right_hull, right_center) = _select_fork_lanes(yellow_mask, white_mask, direction)
-
-        # bounding box
-        l_bdbox = cv2.boxPoints(cv2.minAreaRect(left_hull))
-        l_bdbox = np.intp(l_bdbox)
         
         if left_center is None and right_center is None:
             return None
@@ -78,10 +74,6 @@ def lane_detect(yellow_mask, white_mask, cur_pos, lane_width=300, direction=None
 
         left_hull = yellow_hulls[0]                         # longest yellow contour 
         left_center = tr.get_lookahead_point(left_hull)
-
-        # bounding box
-        l_bdbox = cv2.boxPoints(cv2.minAreaRect(left_hull))
-        l_bdbox = np.intp(l_bdbox)
 
         # white (right)
         right_hull, right_center = None, None
@@ -106,8 +98,7 @@ def lane_detect(yellow_mask, white_mask, cur_pos, lane_width=300, direction=None
         "left_hull": left_hull,
         "right_hull": right_hull,
         "left_center": left_center,
-        "right_center": right_center,
-        "left_bounding": l_bdbox
+        "right_center": right_center
     }
 
 
