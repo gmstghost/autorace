@@ -61,6 +61,10 @@ def _select_fork_lanes(yellow_mask, white_mask, direction):
 
 # direction: None이면 일반 주행, 'left'/'right'면 해당 갈림길 차선을 선택
 def lane_detect(yellow_mask, white_mask, cur_pos, lane_width=300, direction=None):
+    # bounding box
+    l_bdbox = cv2.boxPoints(cv2.minAreaRect(left_hull))
+    l_bdbox = np.intp(l_bdbox)
+
     if direction in ('left', 'right'):
         (left_hull, left_center), (right_hull, right_center) = _select_fork_lanes(yellow_mask, white_mask, direction)
         if left_center is None and right_center is None:
@@ -73,10 +77,6 @@ def lane_detect(yellow_mask, white_mask, cur_pos, lane_width=300, direction=None
 
         left_hull = yellow_hulls[0]                         # longest yellow contour 
         left_center = tr.get_lookahead_point(left_hull)
-
-        # bounding box
-        l_bdbox = cv2.boxPoints(cv2.minAreaRect(left_hull))
-        l_bdbox = np.intp(l_bdbox)  
 
         # white (right)
         right_hull, right_center = None, None
