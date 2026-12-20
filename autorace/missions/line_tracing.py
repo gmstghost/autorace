@@ -110,6 +110,7 @@ class Line_tracing(LifecycleNode):
     def make_mask(self, hsv):
         yellow = cv2.inRange(hsv, cpr.MIN_YEL_LINE, cpr.MAX_YEL_LINE)
         white = cv2.inRange(hsv, cpr.MIN_WHI_LINE, cpr.MAX_WHI_LINE)
+        white = cv2.morphologyEx(white, cv2.MORPH_CLOSE, 3)
         return cv2.bitwise_or(yellow, white), yellow, white
 
 
